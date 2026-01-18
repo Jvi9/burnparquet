@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Lunar Discovery | Data Explorer</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="styles2.css">
+    <script src="burner.js" defer></script>
+
+    <style>
+        .collapsible-label { cursor: pointer; user-select: none; display: flex; justify-content: space-between; align-items: center; padding: 5px; background: rgba(255,255,255,0.05); border-radius: 4px; }
+        .collapsible-label:hover { background: rgba(255,255,255,0.1); color: var(--accent-sage); }
+        .collapsible-label::after { content: '▾'; font-size: 10px; }
+        #tree.hidden { display: none; }
+        .stat-range { font-size: 10px; opacity: 0.7; margin-top: 4px; display: block; }
+
+        #tableContainer table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        #tableContainer td { padding: 10px; border-bottom: 1px solid rgba(0,0,0,0.05); word-wrap: break-word; white-space: normal; vertical-align: top; font-size: 12px; line-height: 1.4; }
+        tbody tr:hover { background-color: rgba(142, 182, 149, 0.2) !important; cursor: pointer; }
+        .active-row { background-color: rgba(142, 182, 149, 0.3) !important; }
+
+        #json-section { height: 80vh; display: flex; flex-direction: column; margin-top: 20px; }
+        #jsonViewer { flex-grow: 1; line-height: 1.5; font-family: 'Fira Code', monospace; padding: 20px; background: #161a15; color: #d1d1d1; overflow: auto; border-radius: 0 0 8px 8px; white-space: pre-wrap; word-wrap: break-word; }
+        .json-key { color: #8eb695; font-weight: bold; } 
+        .json-string { color: #d4a373; } 
+        .json-number { color: #7fb3d5; } 
+        #json-header { background: rgba(255,255,255,0.05); padding: 10px 20px; border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center; }
+    </style>
+</head>
+<body>
+
+<aside>
+    <h3>Explorer</h3>
+    <button id="pickFolder">Open Directory</button>
+    <input type="text" id="fileSearch" placeholder="Filter files..." style="display:none; margin-bottom:15px;">
+    <div id="status" style="font-size: 12px; opacity: 0.7; margin-bottom: 15px;">No folder selected.</div>
+    <div id="treeContainer" style="display:none">
+        <div class="small collapsible-label" id="treeToggle" style="margin-bottom: 8px; opacity: 0.5; font-size:11px">DIRECTORY TREE</div>
+        <div id="tree" style="font-family:monospace; font-size:11px; background:rgba(0,0,0,0.2); padding:10px; border-radius:4px; white-space:pre; overflow-x:auto; margin-bottom:15px"></div>
+    </div>
+    <div id="fileListContainer" style="display:none">
+        <div class="small" style="margin-bottom: 8px; opacity: 0.5; font-size:11px">FILES</div>
+        <div id="fileList"></div>
+    </div>
+</aside>
+
+<main>
+    <div id="summary-section" class="card" style="display:none">
+        <h3 style="margin:0 0 15px 0">Data Summary</h3>
+        <div id="statsGrid"></div>
+    </div>
+    <div id="graphs-container" style="display:none">
+        <h3 style="margin-bottom:15px">Visualizations</h3>
+        <div id="graphs"></div>
+    </div>
+    <div id="table-section" style="display:none">
+        <h3 style="margin-bottom:15px">Data Preview (Top 100)</h3>
+        <div id="tableContainer" class="table-scroll"></div>
+    </div>
+    <div id="json-section" class="card" style="display:none">
+        <div id="json-header"><h3 style="margin:0">Active Record Details</h3><button id="copyJson" style="padding:5px 10px; cursor:pointer; background:var(--accent-sage); border:none; border-radius:4px; font-weight:bold">Copy JSON</button></div>
+        <pre id="jsonViewer"></pre>
+    </div>
+</main>
+</body>
+</html>
