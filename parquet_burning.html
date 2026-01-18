@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Parquet Folder Viewer with Tree</title>
+
+<link rel="stylesheet" href="styles2.css">
+
+
+</head>
+<body>
+<h2>Parquet Folder Viewer</h2>
+<p class="small">Select a folder with Parquet files, view the tree, metadata, and first 100 rows in-browser.</p>
+
+<button id="pickFolder">Pick Folder</button>
+<div id="status">No folder selected.</div>
+
+<h3>Folder Tree:</h3>
+<div id="tree">Nothing yet.</div>
+
+<h3>Parquet Files:</h3>
+<div id="fileList"></div>
+
+<div id="meta"></div>
+<div id="graphs"></div>
+<h3>Timesteps Variables</h3>
+<div id="tableContainer"></div>
+
+<script>
+(async function(){
+  let hyparquetModule = null;
+  let parquetBuffer = null;
+
+  const status = document.getElementById("status");
+  const fileList = document.getElementById("fileList");
+  const meta = document.getElementById("meta");
+  const tableContainer = document.getElementById("tableContainer");
+  const treeDiv = document.getElementById("tree");
+
+  async function ensureHyparquet(){
+    if(hyparquetModule) return hyparquetModule;
+    status.textContent = 'Loading hyparquet parser...';
+    hyparquetModule = await import('https://unpkg.com/hyparquet@latest?module');
+    status.textContent = 'hyparquet loaded.';
+    return hyparquetModule;
+  }
+
+  // Recursive walk folder: returns {name, handle} for files + nested folders
+  async function walkDir(handle, path=''){
+    let files = [];
+    let treeText = '';
+    for await (const [name, entry] of handle.entries()){
+      if(entry.kind === 'file'){
+        files.push({name: path+name, handle: entry});
+        treeText += '📄 ' + path + name + '\n';
+      } else if(entry.kind === 'directory'){
+        treeText += '📁 ' + path + name + '/\n';
+        const nested = await walkDir(entry, path + name + '/');
+        files.push(...nested.files);
+        treeText += nested.treeText.replace(/^/gm, '   ');
+      }
+    }
+    return {files, treeText};
+  }
+
+  function renderFileList(files){
+    fileList.innerHTML = '';
+    files.forEach(f=>{
+      const btn = document.createElement('button');
+      btn.textContent = f.name;
+      btn.addEventListener('click', async ()=>{
+        status.textContent = `Loading ${f.name}...`;
+        parquetBuffer = await f.handle.getFile().then(file => file.arrayBuffer());
+        await showMetadata(parquetBuffer, f.name);
+      });
+      fileList.appendChild(btn);
+    });
+    if(files.length === 0) fileList.textContent = 'No Parquet files found.';
+  }
+
+  async function showMetadata(buffer, filename){
+    const mod = await ensureHyparquet();
+    const { parquetMetadataAsync, parquetSchema, parquetReadObjects } = mod;
+    status.textContent = `Reading metadata of ${filename}...`;
+    const metadata = await parquetMetadataAsync(buffer);
+    const schema = parquetSchema(metadata);
+    const numRows = metadata.num_rows ? Number(metadata.num_rows) : 'unknown';
+    const top = `Rows (estimated): ${numRows} — Row groups: ${metadata.row_groups ? metadata.row_groups.length : 'unknown'}`;
+    let cols = [];
+    if(schema && schema.children){
+      cols = schema.children.map(c=>({name: c.element.name, type: c.element.type || c.element.originalType || 'unknown'}));
+    }
+    meta.innerHTML = `<h3>Metadata for ${filename}</h3>
+      <pre>${top}\n\nColumns:\n${cols.map(c=>'- '+c.name+' ('+c.type+')').join('\n')}</pre>`;
+    status.textContent = `Reading first 100 rows of ${filename}...`;
+    const rows = await parquetReadObjects({file: buffer, rowStart:0, rowEnd:100});
+    renderTable(rows);
+    renderGraphs(rows);
+
+    status.textContent = `Showing ${rows.length} rows of ${filename}.`;
+  }
+
+  function renderTable(rows){
+    tableContainer.innerHTML = '';
+    if(!rows || rows.length===0){ tableContainer.innerHTML = '<p class="small">No rows to show.</p>'; return; }
+    const cols = Object.keys(rows[0]);
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const thr = document.createElement('tr');
+    cols.forEach(c=>{ const th=document.createElement('th'); th.textContent=c; thr.appendChild(th); });
+    thead.appendChild(thr);
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    for(const r of rows){
+      const tr = document.createElement('tr');
+      for(const c of cols){
+        const td = document.createElement('td');
+        let v = r[c];
+        if(typeof v==='bigint') v = v.toString();
+        if(typeof v==='object' && v!==null) v = JSON.stringify(v);
+        td.textContent = v===null||v===undefined?'':String(v);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    tableContainer.appendChild(table);
+  }
+
+  document.getElementById("pickFolder").addEventListener("click", async ()=>{
+    try{
+      const dirHandle = await window.showDirectoryPicker();
+      status.textContent = 'Scanning folder...';
+      const {files, treeText} = await walkDir(dirHandle);
+      treeDiv.textContent = treeText || 'Empty folder';
+      renderFileList(files);
+      status.textContent = `Found ${files.length} Parquet file(s).`;
+    } catch(err){
+      console.error(err);
+      status.textContent = 'Error picking folder: '+err;
+    }
+  });
+
+})();
+    function isTimestampColumn(colName, values) {
+    const name = colName.toLowerCase();
+
+    // 1. Strong name-based detection
+    if (["timestamp", "time", "date", "datetime"].includes(name)) {
+        return true;
+    }
+
+    // 2. ISO date strings
+    const stringDates = values.filter(v => typeof v === "string");
+    if (
+        stringDates.length > 0 &&
+        stringDates.every(v => !isNaN(Date.parse(v)))
+    ) {
+        return true;
+    }
+
+    // 3. Unix timestamps (seconds or ms)
+    const numeric = values.filter(v => typeof v === "number" || typeof v === "bigint");
+    if (
+        numeric.length > 0 &&
+        numeric.every(v => Number(v) > 1e9)
+    ) {
+        return true;
+    }
+
+    return false;
+    }
+
+    function isNumericColumn(values) {
+    return values.every(v => typeof v === "number" && !isNaN(v));
+    }
+
+    function renderGraphs(rows) {
+    const graphsDiv = document.getElementById("graphs");
+    graphsDiv.innerHTML = "";
+
+    if (!rows || rows.length === 0) return;
+
+    const columns = Object.keys(rows[0]);
+
+    // Collect column data
+    const columnData = {};
+    columns.forEach(c => {
+        columnData[c] = rows.map(r => r[c]);
+    });
+
+    // Detect time column
+    const timeCol = columns.find(c =>
+        isTimestampColumn(c, columnData[c])
+    );
+
+    if (!timeCol) {
+        graphsDiv.innerHTML = `<p class="small">No time axis detected.</p>`;
+        return;
+    }
+
+    // Detect numeric columns
+    const valueCols = columns.filter(
+        c => c !== timeCol && isNumericColumn(columnData[c])
+    );
+
+    if (valueCols.length === 0) {
+        graphsDiv.innerHTML = `<p class="small">No numeric variables to plot.</p>`;
+        return;
+    }
+
+    // Create graphs
+    valueCols.forEach(col => {
+        const card = document.createElement("div");
+        card.className = "graph-card";
+
+        const title = document.createElement("h4");
+        title.textContent = col;
+        card.appendChild(title);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 600;
+        canvas.height = 220;
+        card.appendChild(canvas);
+        graphsDiv.appendChild(card);
+
+        const labels = columnData[timeCol].map(v =>
+        typeof v === "string"
+            ? v
+            : new Date(Number(v)).toISOString()
+        );
+
+        new Chart(canvas, {
+        type: "line",
+        data: {
+            labels,
+            datasets: [{
+            data: columnData[col],
+            borderColor: "#4cc9f0",
+            borderWidth: 2,
+            pointRadius: 1,
+            tension: 0.2
+            }]
+        },
+        options: {
+            responsive: false,
+            maintainAspectRatio: false,
+            animation: false,
+
+            layout: {
+            padding: {
+                left: 16,
+                right: 12,
+                top: 8,
+                bottom: 8
+            }
+            },
+
+            scales: {
+            x: {
+                title: { display: false },
+                grid: { display: false },
+                ticks: {
+                maxTicksLimit: 5,
+                autoSkip: true,
+                callback: function(value) {
+                    const raw = this.getLabelForValue(value);
+                    const d = new Date(raw);
+                    return d.toLocaleDateString("en-GB", {
+                    month: "short",
+                    day: "numeric"
+                    });
+                }
+                }
+            },
+            y: {
+                title: { display: false },
+                ticks: {
+                maxTicksLimit: 5,
+                callback: v => Number(v).toFixed(2)
+                },
+                grid: {
+                drawBorder: false
+                }
+            }
+            },
+
+            plugins: {
+            legend: { display: false },
+            tooltip: {
+                callbacks: {
+                label: ctx => ctx.parsed.y.toFixed(3)
+                }
+            }
+            }
+        }
+        });
+    });
+    }
+
+
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+:root {
+  --bg-main: #0a0f1e;
+  --bg-panel: rgba(20, 30, 60, 0.6);
+  --bg-panel-solid: #121a33;
+  --border-glass: rgba(120, 160, 255, 0.25);
+  --accent: #4cc9f0;
+  --accent-soft: #72efdd;
+  --text-main: #e5e9f0;
+  --text-muted: #9aa4c7;
+  --danger: #ff6b6b;
+  --radius: 12px;
+  --mono: "JetBrains Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: radial-gradient(1200px 600px at 10% 10%, #101a3a, var(--bg-main));
+  color: var(--text-main);
+}
+
+h2, h3 {
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.small {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Buttons */
+button {
+  background: linear-gradient(135deg, #1b2a5c, #162044);
+  color: var(--text-main);
+  border: 1px solid var(--border-glass);
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(8px);
+}
+
+button:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Status */
+#status {
+  margin: 12px 0;
+  font-size: 14px;
+  color: var(--accent-soft);
+}
+
+/* Panels */
+#tree,
+#meta pre,
+#tableContainer,
+#graphs {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius);
+  padding: 12px;
+  backdrop-filter: blur(10px);
+}
+
+/* Tree */
+#tree {
+  white-space: pre;
+  font-family: var(--mono);
+  font-size: 13px;
+  max-height: 300px;
+  overflow: auto;
+}
+
+/* File buttons container */
+#fileList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Tables */
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+th, td {
+  border: 1px solid rgba(120,160,255,0.2);
+  padding: 6px 8px;
+}
+
+th {
+  background: var(--bg-panel-solid);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+tbody tr:hover {
+  background: rgba(76, 201, 240, 0.05);
+}
+
+/* Graphs */
+#graphs {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.graph-card {
+  background: var(--bg-panel-solid);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius);
+  padding: 10px;    
+
+  /* FIXED GRAPH REGION */
+  width: 100%;
+  height: 480px;
+
+  display: flex;
+  flex-direction: column;
+}
+
+.graph-card canvas {
+  flex: 1;
+  width: 100% !important;
+  height: 100% !important;
+}
+.graph-card {
+  overflow: hidden;
+}
+
+
+canvas {
+  width: 100%;
+  height: 220px;
+}
