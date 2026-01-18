@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Parquet Viewer (single-file)</title>
+  <style>
+    body{font-family:system-ui,Arial;margin:20px;background:#f7f9fc;color:#0b1220}
+    .controls{display:flex;gap:10px;margin-bottom:12px}
+    button{padding:8px 12px;border-radius:8px;border:1px solid #d1d9e6;background:white;cursor:pointer}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    #status{margin-bottom:12px;font-size:14px}
+    table{border-collapse:collapse;width:100%;margin-top:12px}
+    th,td{border:1px solid #e2e8f0;padding:6px;font-size:13px;text-align:left}
+    pre{background:#0b1220;color:#dbeafe;padding:12px;border-radius:8px;overflow:auto}
+    .small{font-size:13px;color:#475569}
+  </style>
+</head>
+<body>
+  <h2>Parquet Viewer — single HTML file</h2>
+  <p class="small">No backend — file is read in your browser. Uses <code>hyparquet</code> (ES module) from a CDN.</p>
+
+  <div class="controls">
+    <input id="fileInput" type="file" accept=".parquet" style="display:none" />
+    <button id="loadBtn">Load .parquet</button>
+    <button id="visualizeBtn" disabled>Visualize info</button>
+    <button id="sampleRowsBtn" disabled>Show first 100 rows</button>
+  </div>
+
+  <div id="status">No file loaded.</div>
+
+  <div id="meta"></div>
+  <div id="tableContainer"></div>
+
+  <script>
+  (function(){
+    let parquetBuffer = null; // ArrayBuffer of the uploaded file
+    let hyparquetModule = null;
+
+    const fileInput = document.getElementById('fileInput');
+    const loadBtn = document.getElementById('loadBtn');
+    const visualizeBtn = document.getElementById('visualizeBtn');
+    const sampleRowsBtn = document.getElementById('sampleRowsBtn');
+    const status = document.getElementById('status');
+    const meta = document.getElementById('meta');
+    const tableContainer = document.getElementById('tableContainer');
+
+    loadBtn.addEventListener('click', ()=> fileInput.click());
+
+    fileInput.addEventListener('change', async (ev)=>{
+      const f = ev.target.files && ev.target.files[0];
+      if(!f) return;
+      status.textContent = `Loading ${f.name} — reading into memory...`;
+      try{
+        parquetBuffer = await f.arrayBuffer();
+        status.textContent = `Loaded ${f.name} (${Math.round(parquetBuffer.byteLength/1024)} KB). Ready to visualize.`;
+        visualizeBtn.disabled = false;
+        sampleRowsBtn.disabled = false;
+        meta.innerHTML = '';
+        tableContainer.innerHTML = '';
+      }catch(err){
+        status.textContent = 'Error reading file: '+err;
+        console.error(err);
+      }
+    });
+
+    async function ensureHyparquet(){
+    if(hyparquetModule) return hyparquetModule;
+    status.textContent = 'Loading hyparquet parser from CDN...';
+    try{
+        // Use unpkg's module entry so relative imports resolve correctly for ESM
+        hyparquetModule = await import('https://unpkg.com/hyparquet@latest?module');
+        status.textContent = 'hyparquet loaded (via unpkg).';
+        return hyparquetModule;
+    }catch(err){
+        status.textContent = 'Failed to load hyparquet from CDN: '+err;
+        console.error(err);
+        throw err;
+    }
+    }
+
+
+    visualizeBtn.addEventListener('click', async ()=>{
+      if(!parquetBuffer){ status.textContent = 'No file loaded.'; return; }
+      try{
+        const mod = await ensureHyparquet();
+        status.textContent = 'Reading metadata...';
+        const { parquetMetadataAsync, parquetSchema } = mod;
+        const metadata = await parquetMetadataAsync(parquetBuffer);
+        const schema = parquetSchema(metadata);
+        // Build a short metadata display
+        const numRows = (metadata && metadata.num_rows) ? Number(metadata.num_rows) : 'unknown';
+        const top = `Rows (estimated): ${numRows} — Row groups: ${metadata.row_groups ? metadata.row_groups.length : 'unknown'}`;
+        let cols = [];
+        if(schema && schema.children){
+          cols = schema.children.map(c=>({name: c.element.name, type: c.element.type || c.element.originalType || 'unknown'}));
+        }
+        meta.innerHTML = `\n          <h3>Metadata</h3>\n          <pre>${top}\n\nColumns:\n${cols.map(c=>'- '+c.name+' ('+c.type+')').join('\n')}</pre>`;
+        status.textContent = 'Metadata read. Use "Show first 100 rows" to fetch sample rows.';
+      }catch(err){
+        status.textContent = 'Error reading metadata: '+err;
+        console.error(err);
+      }
+    });
+
+    sampleRowsBtn.addEventListener('click', async ()=>{
+      if(!parquetBuffer){ status.textContent = 'No file loaded.'; return; }
+      try{
+        const mod = await ensureHyparquet();
+        status.textContent = 'Reading first 100 rows (may take a moment for big files)...';
+        const { parquetReadObjects } = mod;
+        const rows = await parquetReadObjects({ file: parquetBuffer, rowStart:0, rowEnd:100 });
+        renderTable(rows);
+        status.textContent = `Showing ${rows.length} rows (first ${rows.length}).`;
+      }catch(err){
+        status.textContent = 'Error reading rows: '+err;
+        console.error(err);
+      }
+    });
+
+    function renderTable(rows){
+      tableContainer.innerHTML = '';
+      if(!rows || rows.length===0){ tableContainer.innerHTML = '<p class="small">No rows to show.</p>'; return; }
+      const cols = Object.keys(rows[0]);
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      const thr = document.createElement('tr');
+      cols.forEach(c=>{ const th=document.createElement('th'); th.textContent=c; thr.appendChild(th); });
+      thead.appendChild(thr);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      for(const r of rows){
+        const tr = document.createElement('tr');
+        for(const c of cols){
+          const td = document.createElement('td');
+          let v = r[c];
+          // Convert BigInt to string for display
+          if(typeof v === 'bigint') v = v.toString();
+          // Objects/arrays -> JSON
+          if(typeof v === 'object' && v !== null) v = JSON.stringify(v);
+          td.textContent = v === null || v === undefined ? '' : String(v);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      tableContainer.appendChild(table);
+    }
+
+  })();
+  </script>
+</body>
+</html>

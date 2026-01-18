@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Crystal Visualizer</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="container">
+  <!-- LEFT PANEL - Controls -->
+  <div class="left-panel">
+    <div class="header">
+      <h1>Data Crystal</h1>
+      <p>Transform time-series data into unique 3D mineral structures</p>
+    </div>
+
+    <button class="btn" id="pickFolder">Pick Data Folder</button>
+
+    <div class="section">
+      <div class="section-title">Folder Structure</div>
+      <div id="folderTree">No folder selected</div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Variable Files</div>
+      <div id="fileList"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL - Main Content -->
+  <div class="right-panel">
+    <!-- TOP LEFT - Data Info -->
+    <div class="data-info" id="dataInfo">
+      <div class="no-data">Select a file to view details</div>
+    </div>
+
+    <!-- TOP RIGHT - Footprint + Stats -->
+    <div class="footprint-stats-container">
+      <h4>Data Footprint</h4>
+      <canvas id="footprintCanvas"></canvas>
+      <div class="stats-grid" id="statsGrid" style="display:none"></div>
+    </div>
+
+    <!-- BOTTOM - Charts (spans full width) -->
+    <div class="charts-section">
+      <div class="charts-grid" id="chartsGrid">
+        <div class="no-chart-data">Select a variable file to view time-series charts</div>
+      </div>
+    </div>
+
+    <div id="status">Ready to load data</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+<script>
+(async function(){
+  let hyparquetModule = null;
+  let allFileHandles = [];
+
+  const status = document.getElementById('status');
+  const fileListDiv = document.getElementById('fileList');
+  const treeDiv = document.getElementById('folderTree');
+  const dataInfo = document.getElementById('dataInfo');
+  const chartsGrid = document.getElementById('chartsGrid');
+  let currentCharts = [];
+  let allVariables = []; // Store variables globally for persistent footprint
+
+  class SeededRandom {
+    constructor(seed) { this.seed = seed; }
+    next() {
+      const x = Math.sin(this.seed++) * 10000;
+      return x - Math.floor(x);
+    }
+  }
+
+  async function ensureHyparquet() {
+    if (hyparquetModule) return hyparquetModule;
+    status.textContent = 'Loading hyparquet parser...';
+    status.className = 'loading';
+    hyparquetModule = await import('https://unpkg.com/hyparquet@latest?module');
+    return hyparquetModule;
+  }
+
+  async function walkDir(handle, path = '') {
+    let files = [];
+    let treeText = '';
+    for await (const [name, entry] of handle.entries()) {
+      if (entry.kind === 'file' && name.endsWith('.parquet')) {
+        files.push({ name: path + name, handle: entry });
+        treeText += '📄 ' + path + name + '\n';
+      } else if (entry.kind === 'directory') {
+        treeText += '📁 ' + path + name + '/\n';
+        const nested = await walkDir(entry, path + name + '/');
+        files.push(...nested.files);
+        treeText += nested.treeText.replace(/^/gm, '   ');
+      }
+    }
+    return { files, treeText };
+  }
+
+  function hasTimestampColumn(rows) {
+    if (!rows || rows.length === 0) return false;
+    const cols = Object.keys(rows[0]);
+    return cols.some(col => 
+      col.toLowerCase().includes('timestamp') || 
+      col.toLowerCase().includes('time') ||
+      col.toLowerCase().includes('date')
+    );
+  }
+
+  function extractVariableStats(rows) {
+    if (!rows || rows.length === 0) return null;
+    
+    const cols = Object.keys(rows[0]);
+    const valueCols = cols.filter(c => 
+      !c.toLowerCase().includes('timestamp') && 
+      !c.toLowerCase().includes('time') &&
+      !c.toLowerCase().includes('date')
+    );
+    
+    const stats = {};
+    
+    for (const col of valueCols) {
+      const values = rows.map(r => r[col]).filter(v => 
+        typeof v === 'number' && !isNaN(v)
+      );
+      
+      if (values.length > 0) {
+        const mean = values.reduce((a, b) => a + b, 0) / values.length;
+        stats[col] = {
+          mean: mean,
+          min: Math.min(...values),
+          max: Math.max(...values),
+          std: Math.sqrt(values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / values.length),
+          count: values.length
+        };
+      }
+    }
+    
+    return stats;
+  }
+
+  function statsToVariables(allStats) {
+    const variables = [];
+    
+    for (const fileName in allStats) {
+      const fileStats = allStats[fileName];
+      for (const varName in fileStats) {
+        const s = fileStats[varName];
+        variables.push({
+          name: `${fileName.split('/').pop()}:${varName}`,
+          mean: s.mean,
+          std: s.std,
+          range: s.max - s.min
+        });
+      }
+    }
+    
+    return variables;
+  }
+
+  function drawFootprint(variables) {
+    const canvas = document.getElementById('footprintCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Set canvas size
+    canvas.width = 200;
+    canvas.height = 120;
+    
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    if (!variables || variables.length === 0) {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '11px Inter';
+      ctx.textAlign = 'center';
+      ctx.fillText('No data', canvas.width / 2, canvas.height / 2);
+      return;
+    }
+    
+    // Draw radar/footprint chart
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const radius = 45;
+    const numVars = Math.min(variables.length, 8); // Max 8 variables for clarity
+    
+    // Background circles
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius * (i / 3), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    
+    // Draw axes
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i < numVars; i++) {
+      const angle = (i / numVars) * Math.PI * 2 - Math.PI / 2;
+      const x = centerX + Math.cos(angle) * radius;
+      const y = centerY + Math.sin(angle) * radius;
+      ctx.beginPath();
+      ctx.moveTo(centerX, centerY);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+    
+    // Draw data footprint
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.2)';
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    
+    for (let i = 0; i < numVars; i++) {
+      const angle = (i / numVars) * Math.PI * 2 - Math.PI / 2;
+      const normalized = Math.min(Math.abs(variables[i].mean) / 10, 1); // Normalize to 0-1
+      const r = radius * (0.3 + normalized * 0.7); // At least 30% radius
+      const x = centerX + Math.cos(angle) * r;
+      const y = centerY + Math.sin(angle) * r;
+      
+      if (i === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    
+    // Draw points
+    ctx.fillStyle = '#3b82f6';
+    for (let i = 0; i < numVars; i++) {
+      const angle = (i / numVars) * Math.PI * 2 - Math.PI / 2;
+      const normalized = Math.min(Math.abs(variables[i].mean) / 10, 1);
+      const r = radius * (0.3 + normalized * 0.7);
+      const x = centerX + Math.cos(angle) * r;
+      const y = centerY + Math.sin(angle) * r;
+      
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  async function showFileData(fileHandle, fileName, isVariable, stats) {
+    try {
+      status.textContent = `Loading ${fileName}...`;
+      status.className = 'loading';
+      
+      const mod = await ensureHyparquet();
+      const { parquetMetadataAsync, parquetSchema, parquetReadObjects } = mod;
+      
+      const file = await fileHandle.getFile();
+      const buffer = await file.arrayBuffer();
+      const metadata = await parquetMetadataAsync(buffer);
+      const schema = parquetSchema(metadata);
+      const rows = await parquetReadObjects({ file: buffer, rowStart: 0, rowEnd: 50 });
+      
+      const numRows = metadata.num_rows ? Number(metadata.num_rows) : 'unknown';
+      let cols = [];
+      if (schema && schema.children) {
+        cols = schema.children.map(c => ({
+          name: c.element.name,
+          type: c.element.type || c.element.originalType || 'unknown'
+        }));
+      }
+      
+      // Build metadata section
+      let metadataHTML = `
+        <h3>📊 ${fileName.split('/').pop()}</h3>
+        <div class="metadata-box">
+          <pre>Rows: ${numRows}
+Row groups: ${metadata.row_groups ? metadata.row_groups.length : 'unknown'}
+
+Columns:
+${cols.map(c => '• ' + c.name + ' (' + c.type + ')').join('\n')}</pre>
+        </div>
+      `;
+      
+      // Add data table preview if there are rows
+      if (rows && rows.length > 0) {
+        metadataHTML += `
+          <div class="data-table-container">
+            <table>
+              <thead>
+                <tr>${cols.map(c => `<th>${c.name}</th>`).join('')}</tr>
+              </thead>
+              <tbody>
+                ${rows.map(row => `
+                  <tr>
+                    ${cols.map(c => {
+                      let v = row[c.name];
+                      if (typeof v === 'bigint') v = v.toString();
+                      if (typeof v === 'object' && v !== null) v = JSON.stringify(v);
+                      return `<td>${v === null || v === undefined ? '' : String(v)}</td>`;
+                    }).join('')}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      
+      dataInfo.innerHTML = metadataHTML;
+      
+      // Show charts if it's a variable file
+      if (isVariable && stats) {
+        showCharts(fileHandle, fileName, stats);
+      } else {
+        chartsGrid.innerHTML = '<div class="no-chart-data">Non-variable file (no time-series data to chart)</div>';
+      }
+      
+      status.textContent = `Loaded ${fileName.split('/').pop()}`;
+      status.className = '';
+      
+    } catch (err) {
+      console.error(err);
+      status.textContent = 'Error loading file: ' + err.message;
+      status.className = 'error';
+    }
+  }
+
+  async function showCharts(fileHandle, fileName, stats) {
+    try {
+      // Destroy existing charts
+      currentCharts.forEach(chart => chart.destroy());
+      currentCharts = [];
+      
+      const mod = await ensureHyparquet();
+      const { parquetReadObjects } = mod;
+      
+      const file = await fileHandle.getFile();
+      const buffer = await file.arrayBuffer();
+      
+      // Get last 20 rows
+      const rows = await parquetReadObjects({ file: buffer });
+      const last20 = rows.slice(-20);
+      
+      if (last20.length === 0) {
+        chartsGrid.innerHTML = '<div class="no-chart-data">No data available for charts</div>';
+        return;
+      }
+      
+      chartsGrid.innerHTML = '';
+      
+      // Create a chart for each variable
+      for (const varName in stats) {
+        const chartCard = document.createElement('div');
+        chartCard.className = 'chart-card';
+        chartCard.innerHTML = `
+          <h4>${varName}</h4>
+          <canvas class="chart-canvas"></canvas>
+        `;
+        chartsGrid.appendChild(chartCard);
+        
+        const ctx = chartCard.querySelector('canvas').getContext('2d');
+        const values = last20.map(r => r[varName]).filter(v => typeof v === 'number' && !isNaN(v));
+        
+        if (values.length === 0) continue;
+        
+        const labels = last20.slice(0, values.length).map((r, i) => {
+          const timestamp = r.timestamp || r.time || r.date;
+          if (timestamp) {
+            const d = new Date(timestamp);
+            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          }
+          return `Point ${i + 1}`;
+        });
+        
+        // Calculate proper Y-axis range with safety checks
+        const minVal = Math.min(...values);
+        const maxVal = Math.max(...values);
+        const range = maxVal - minVal;
+        
+        // Handle case where all values are the same
+        let yMin, yMax;
+        if (range === 0) {
+          yMin = minVal - Math.abs(minVal) * 0.1 - 0.1;
+          yMax = maxVal + Math.abs(maxVal) * 0.1 + 0.1;
+        } else {
+          yMin = minVal - (range * 0.1);
+          yMax = maxVal + (range * 0.1);
+        }
+        
+        const chart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: varName,
+              data: values,
+              borderColor: 'rgba(59, 130, 246, 1)',
+              backgroundColor: 'rgba(59, 130, 246, 0.1)',
+              borderWidth: 2,
+              tension: 0.4,
+              fill: true,
+              pointRadius: 4,
+              pointBackgroundColor: 'rgba(6, 182, 212, 1)',
+              pointBorderColor: 'rgba(6, 182, 212, 1)',
+              pointHoverRadius: 6,
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: 'rgba(255, 255, 255, 0.95)',
+                titleColor: '#1e293b',
+                bodyColor: '#475569',
+                borderColor: 'rgba(203, 213, 225, 0.5)',
+                borderWidth: 1,
+                padding: 12,
+                displayColors: false,
+              }
+            },
+            scales: {
+              x: {
+                ticks: { 
+                  color: '#64748b', 
+                  font: { size: 10 },
+                  maxRotation: 45,
+                  minRotation: 0
+                },
+                grid: { 
+                  color: 'rgba(203, 213, 225, 0.3)',
+                  drawBorder: false
+                }
+              },
+              y: {
+                min: yMin,
+                max: yMax,
+                ticks: { 
+                  color: '#64748b', 
+                  font: { size: 10 },
+                  callback: function(value) {
+                    return value.toFixed(3);
+                  }
+                },
+                grid: { 
+                  color: 'rgba(203, 213, 225, 0.3)',
+                  drawBorder: false
+                }
+              }
+            }
+          }
+        });
+        
+        currentCharts.push(chart);
+      }
+      
+    } catch (err) {
+      console.error('Error creating charts:', err);
+      chartsGrid.innerHTML = '<div class="no-chart-data">Error loading chart data</div>';
+    }
+  }
+
+  document.getElementById('pickFolder').addEventListener('click', async () => {
+    try {
+      const dirHandle = await window.showDirectoryPicker();
+      status.textContent = 'Scanning folder...';
+      status.className = 'loading';
+      
+      const { files, treeText } = await walkDir(dirHandle);
+      treeDiv.textContent = treeText || 'Empty folder';
+      allFileHandles = files;
+      
+      if (files.length === 0) {
+        status.textContent = 'No .parquet files found';
+        status.className = 'error';
+        return;
+      }
+      
+      status.textContent = `Found ${files.length} parquet files, analyzing...`;
+      
+      fileListDiv.innerHTML = '';
+      const allStats = {};
+      const variableFiles = [];
+      const nonVariableFiles = [];
+      
+      for (const f of files) {
+        try {
+          status.textContent = `Analyzing ${f.name}...`;
+          const mod = await ensureHyparquet();
+          const { parquetMetadataAsync, parquetReadObjects } = mod;
+          
+          const file = await f.handle.getFile();
+          const buffer = await file.arrayBuffer();
+          const metadata = await parquetMetadataAsync(buffer);
+          const rows = await parquetReadObjects({ file: buffer, rowStart: 0, rowEnd: 1000 });
+          
+          if (hasTimestampColumn(rows)) {
+            const stats = extractVariableStats(rows);
+            if (stats && Object.keys(stats).length > 0) {
+              allStats[f.name] = stats;
+              variableFiles.push({ 
+                file: f, 
+                stats, 
+                rows: metadata.num_rows ? Number(metadata.num_rows) : rows.length,
+                isVariable: true
+              });
+            }
+          } else {
+            // Non-variable file (metadata, schema, etc.)
+            nonVariableFiles.push({
+              file: f,
+              rows: metadata.num_rows ? Number(metadata.num_rows) : rows.length,
+              isVariable: false
+            });
+          }
+        } catch (fileErr) {
+          console.error(`Error processing ${f.name}:`, fileErr);
+        }
+      }
+      
+      // Render variable files first
+      variableFiles.forEach(vf => {
+        const item = document.createElement('div');
+        item.className = 'file-item';
+        item.innerHTML = `
+          <div class="file-name">${vf.file.name.split('/').pop()}</div>
+          <div class="file-meta">${vf.rows} rows • ${Object.keys(vf.stats).length} variables</div>
+        `;
+        item.addEventListener('click', () => {
+          showFileData(vf.file.handle, vf.file.name, true, vf.stats);
+          document.querySelectorAll('.file-item').forEach(el => el.classList.remove('selected'));
+          item.classList.add('selected');
+        });
+        fileListDiv.appendChild(item);
+      });
+      
+      // Render non-variable files
+      nonVariableFiles.forEach(nv => {
+        const item = document.createElement('div');
+        item.className = 'file-item non-variable';
+        item.innerHTML = `
+          <div class="file-name">${nv.file.name.split('/').pop()}<span class="file-badge">metadata</span></div>
+          <div class="file-meta">${nv.rows} rows • non-variable</div>
+        `;
+        item.addEventListener('click', () => {
+          showFileData(nv.file.handle, nv.file.name, false, null);
+          document.querySelectorAll('.file-item').forEach(el => el.classList.remove('selected'));
+          item.classList.add('selected');
+        });
+        fileListDiv.appendChild(item);
+      });
+      
+      if (Object.keys(allStats).length > 0) {
+        allVariables = statsToVariables(allStats); // Store globally
+        drawFootprint(allVariables); // Draw initial footprint
+        
+        const statsGrid = document.getElementById('statsGrid');
+        statsGrid.innerHTML = `
+          <div class="stat-card"><div class="stat-label">Files</div><div class="stat-value">${Object.keys(allStats).length}</div></div>
+          <div class="stat-card"><div class="stat-label">Variables</div><div class="stat-value">${Object.values(allStats).reduce((sum, s) => sum + Object.keys(s).length, 0)}</div></div>
+        `;
+        statsGrid.style.display = 'grid';
+        
+        status.textContent = `Analyzed ${Object.keys(allStats).length} variable files`;
+        status.className = '';
+      } else {
+        status.textContent = 'No time-series variables found';
+        status.className = 'error';
+      }
+      
+    } catch (err) {
+      console.error(err);
+      status.textContent = 'Error: ' + err.message;
+      status.className = 'error';
+    }
+  });
+})();
+</script>
+</body>
+</html>
