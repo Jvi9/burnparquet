@@ -1,4 +1,9 @@
-
+// Prevent browser from opening files on drop
+["dragover", "drop"].forEach(evt => {
+    document.addEventListener(evt, e => {
+        e.preventDefault();
+    });
+});
 (async function(){
     let hyparquetModule = null;
     let allFiles = []; 
@@ -41,6 +46,76 @@
         hyparquetModule = await import("https://unpkg.com/hyparquet@latest?module");
         return hyparquetModule;
     }
+    function pivotLongToWide(rows, timeCol = "timestamp", varCol = "variable", valCol = "value") {
+        const byTime = new Map();
+
+        for (const row of rows) {
+            const t = row[timeCol];
+            const v = row[varCol];
+            const val = row[valCol];
+
+            if (!byTime.has(t)) {
+                byTime.set(t, { [timeCol]: t });
+            }
+
+            byTime.get(t)[v] = val;
+        }
+
+        return Array.from(byTime.values());
+    }
+
+    function normalizeRows(rows) {
+        if (!rows || rows.length === 0) return rows;
+
+        const first = rows[0];
+
+        // Detect long format: timestamp | variable | value
+        const isLongFormat =
+            ("variable" in first) &&
+            ("value" in first);
+
+        if (!isLongFormat) {
+            // Already wide format
+            console.log("Detected wide format parquet");
+            return rows;
+        }
+
+        console.log("Detected long format parquet → pivoting to wide");
+
+        // Pivot long → wide
+        let wide = pivotLongToWide(rows);
+
+        if (!wide || wide.length === 0) return wide;
+
+        // Detect time column
+        const timeCol = Object.keys(wide[0]).find(c =>
+            c.toLowerCase().includes("time") ||
+            c.toLowerCase().includes("date")
+        );
+
+        // Sort by time ascending (oldest → newest)
+        if (timeCol) {
+            wide.sort((a, b) => {
+                const ta = new Date(a[timeCol]).getTime();
+                const tb = new Date(b[timeCol]).getTime();
+                return ta - tb;
+            });
+        }
+
+        // Ensure all rows have the same set of columns (important for table & graphs)
+        const allKeys = new Set();
+        wide.forEach(r => Object.keys(r).forEach(k => allKeys.add(k)));
+
+        wide = wide.map(r => {
+            const out = { ...r };
+            allKeys.forEach(k => {
+                if (!(k in out)) out[k] = null;
+            });
+            return out;
+        });
+
+        return wide;
+    }
 
     function renderStats(rows) {
         ui.summarySection.style.display = 'block';
@@ -72,7 +147,14 @@
     function renderTable(rows){
         ui.tableSection.style.display = 'block';
         const cols = Object.keys(rows[0]);
-        let html = `<table><thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>`;
+        let html = `<table><thead><tr>`;
+        cols.forEach(c => {
+            html += `<th onclick="window.sortByColumn('${c}')"
+                        style="cursor:pointer">
+                        ${c} ⬍
+                    </th>`;
+        });
+        html += `</tr></thead><tbody>`;
         rows.forEach((r, idx) => {
             html += `<tr onclick="window.rowClick(${idx}, this)">`;
             cols.forEach(c => {
@@ -84,43 +166,97 @@
         });
         ui.tableContainer.innerHTML = html + "</tbody></table>";
     }
+    window.sortByColumn = sortByColumn;
 
     function renderGraphs(rows){
         activeCharts.forEach(c => c.destroy());
         activeCharts = [];
         ui.graphs.innerHTML = "";
+
+        if (!rows || rows.length === 0) return;
+
         const cols = Object.keys(rows[0]);
         const timeCol = cols.find(c => isTimeCol(c, rows[0][c]));
-        const valueCols = cols.filter(c => typeof rows[0][c] === 'number');
+        const valueCols = cols.filter(c => {
+            // Column is numeric if it has at least ONE numeric value in the dataset
+            return rows.some(r => typeof r[c] === 'number' && !isNaN(r[c]));
+        });
+        if (valueCols.length === 0) return;
 
-        if (valueCols.length > 0) {
-            ui.graphsContainer.style.display = 'block';
-            valueCols.forEach(col => {
-                const card = document.createElement("div");
-                card.className = "card graph-card";
-                card.innerHTML = `<h4>${col}</h4><div class="graph-wrapper"><canvas></canvas></div>`;
-                ui.graphs.appendChild(card);
-                const chart = new Chart(card.querySelector("canvas"), {
-                    type: "line",
-                    data: {
-                        labels: rows.map((r, i) => timeCol ? formatGraphDate(r[timeCol]) : i),
-                        datasets: [{
-                            label: col,
-                            data: rows.map(r => r[col]),
-                            borderColor: '#0055ff',
-                            backgroundColor: 'rgba(74, 93, 69, 0.05)',
-                            fill: true, tension: 0.3, pointRadius: 2
-                        }]
+        ui.graphsContainer.style.display = 'block';
+
+        valueCols.forEach(col => {
+            // Build full series
+            const fullData = rows.map(r => r[col]);
+            const fullLabels = rows.map((r, i) =>
+                timeCol ? formatGraphDate(r[timeCol]) : i
+            );
+
+            // Find first and last valid value for this variable
+            let firstIdx = 0;
+            let lastIdx = fullData.length - 1;
+
+            while (firstIdx < fullData.length &&
+                (fullData[firstIdx] === null || fullData[firstIdx] === undefined)) {
+                firstIdx++;
+            }
+
+            while (lastIdx >= 0 &&
+                (fullData[lastIdx] === null || fullData[lastIdx] === undefined)) {
+                lastIdx--;
+            }
+
+            // If no valid data at all, skip this variable
+            if (firstIdx > lastIdx) return;
+
+            // Slice to the effective window for this variable
+            const data = fullData.slice(firstIdx, lastIdx + 1);
+            const labels = fullLabels.slice(firstIdx, lastIdx + 1);
+
+            const card = document.createElement("div");
+            card.className = "card graph-card";
+            card.innerHTML = `<h4>${col}</h4><div class="graph-wrapper"><canvas></canvas></div>`;
+            ui.graphs.appendChild(card);
+
+            const chart = new Chart(card.querySelector("canvas"), {
+                type: "line",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: col,
+                        data: data,
+                        spanGaps: false,
+                        borderColor: '#0055ff',
+                        backgroundColor: 'rgba(74, 93, 69, 0.05)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 2
+                    }]
+                },
+                options: { 
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => `${col}: ${ctx.parsed.y}`
+                            }
+                        }
                     },
-                    options: { 
-                        responsive: true, maintainAspectRatio: false,
-                        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => `${col}: ${ctx.parsed.y}` } } },
-                        scales: { x: { ticks: { autoSkip: true, maxTicksLimit: 6 } } }
+                    scales: {
+                        x: {
+                            ticks: {
+                                autoSkip: true,
+                                maxTicksLimit: 6
+                            }
+                        }
                     }
-                });
-                activeCharts.push(chart);
+                }
             });
-        }
+
+            activeCharts.push(chart);
+        });
     }
 
     async function walkDir(handle, path=""){
@@ -144,8 +280,11 @@
                 [ui.summarySection, ui.graphsContainer, ui.tableSection, ui.jsonSection].forEach(el => el.style.display = 'none');
                 if (ext === "parquet") {
                     const mod = await ensureHyparquet();
-                    currentRows = await mod.parquetReadObjects({ file: await file.arrayBuffer(), rowStart: 0, rowEnd: 100 });
-                    renderStats(currentRows); renderTable(currentRows); renderGraphs(currentRows);
+                    const rawRows = await mod.parquetReadObjects({ file: await file.arrayBuffer(), rowStart: 0, rowEnd: 10000 });
+                    currentRows = normalizeRows(rawRows);
+                    renderStats(currentRows); 
+                    renderTable(currentRows); 
+                    renderGraphs(currentRows);
                 } else if (ext === "json" || ext === "txt") {
                     ui.jsonSection.style.display = 'block';
                     const text = await file.text();
@@ -156,6 +295,25 @@
         });
     }
 
+    function sortByColumn(col, asc = true) {
+        currentRows.sort((a, b) => {
+            if (a[col] == null) return 1;
+            if (b[col] == null) return -1;
+
+            // Numeric vs string safe compare
+            if (typeof a[col] === "number" && typeof b[col] === "number") {
+                return asc ? a[col] - b[col] : b[col] - a[col];
+            } else {
+                return asc
+                    ? String(a[col]).localeCompare(String(b[col]))
+                    : String(b[col]).localeCompare(String(a[col]));
+            }
+        });
+
+        renderTable(currentRows);
+        renderGraphs(currentRows); // keep graphs in sync with sorting
+    }
+    
     document.getElementById("pickFolder").onclick = async () => {
         const dir = await window.showDirectoryPicker();
         const { files, tree } = await walkDir(dir);
