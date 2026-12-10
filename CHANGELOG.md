@@ -2,8 +2,20 @@
 
 Written by `scripts/changelog.mjs` from the git history on each `npm version`.
 
+## 0.4.0 · 2026-12-10
+
+- **Overview histograms; files without a CRS drawn in their own coordinates**
+  - overview: every measure card shows its histogram (bars, mean marked,
+    range and count on hover; one bar per value for small whole numbers)
+  - a file with no usable CRS (no .prj, crs null, or a code that cannot be
+    looked up) is drawn in its own coordinates on a blank map (core/geo.js
+    localFrame) instead of not at all; cursor, bbox, paste and copy use the
+    file's coordinates; GeoJSON export and the swapped lon/lat check skip it
+  - the map note can be closed
+
 ## 0.3.0 · 2026-12-10
 
+- **BurnParquet v0.3.0**
 - **Filter bar, data checks, export, By period, open from URL**
   - filter bar: a small expression language (= != > >= < <= ~ !~, in,
     is [not] null, and / or / not, parentheses) with positioned errors;
