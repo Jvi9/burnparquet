@@ -22,3 +22,30 @@ test('WKB is ISO little-endian (checked against PostGIS output)', () => {
   // ISO Z: type 1001
   assert.ok(toWkbHex({ type: 'Point', coordinates: [1, 2, 3] }).startsWith('01E9030000'))
 })
+
+test('WKT and hex WKB parse back to the same GeoJSON', async () => {
+  const { parseWkt, parseWkbHex } = await import('../../src/core/wkt.js')
+  const shapes = [
+    { type: 'Point', coordinates: [1.5, -2] },
+    { type: 'Point', coordinates: [1, 2, 3] },
+    { type: 'LineString', coordinates: [[0, 0], [1, 1]] },
+    { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]], [[0.2, 0.2], [0.3, 0.2], [0.2, 0.3], [0.2, 0.2]]] },
+    { type: 'MultiPoint', coordinates: [[0, 0], [1, 1]] },
+    { type: 'MultiLineString', coordinates: [[[0, 0], [1, 1]], [[2, 2], [3, 3]]] },
+    { type: 'MultiPolygon', coordinates: [[[[0, 0], [1, 0], [0, 0]]]] },
+    { type: 'GeometryCollection', geometries: [{ type: 'Point', coordinates: [1, 2] }, { type: 'LineString', coordinates: [[0, 0], [1, 1]] }] },
+  ]
+  for (const g of shapes) {
+    assert.deepEqual(parseWkt(toWkt(g)).geometry, g, toWkt(g))
+    assert.deepEqual(parseWkbHex(toWkbHex(g)).geometry, g, g.type)
+  }
+  assert.deepEqual(parseWkt('MULTIPOINT (0 0, 1 1)').geometry.coordinates, [[0, 0], [1, 1]])
+  assert.deepEqual(parseWkt('SRID=32719;POINT(500000 7400000)'), { geometry: { type: 'Point', coordinates: [500000, 7400000] }, srid: 32719 })
+  assert.deepEqual(parseWkt('POINT M (1 2 9)').geometry.coordinates, [1, 2])
+  assert.equal(parseWkt('POINT EMPTY').geometry.coordinates.length, 0)
+  assert.equal(parseWkt('hello'), null)
+  assert.equal(parseWkt('POINT (1 2) junk'), null)
+  // PostGIS EWKB: SELECT 'SRID=4326;POINT(1 2)'::geometry
+  assert.deepEqual(parseWkbHex('0101000020E6100000000000000000F03F0000000000000040'), { geometry: { type: 'Point', coordinates: [1, 2] }, srid: 4326 })
+  assert.equal(parseWkbHex('deadbeef'), null)
+})

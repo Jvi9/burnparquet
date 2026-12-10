@@ -4,6 +4,7 @@ import './ui/tokens.css'
 import { createApp } from './core/app.js'
 import { parquetReader } from './adapters/readers/parquet.js'
 import { jsonReader } from './adapters/readers/json.js'
+import { csvReader } from './adapters/readers/csv.js'
 import { createProj4Projection } from './adapters/projection/proj4.js'
 import { createLocalSource } from './adapters/sources/local.js'
 import { listSamples } from './adapters/sources/samples.js'
@@ -18,8 +19,9 @@ import { createOverviewPanel } from './features/overview/index.js'
 import { createRecordPanel } from './features/record/index.js'
 
 // Driven side: file formats and coordinate systems.
-const readers = [parquetReader, jsonReader]
-const app = createApp({ readers, projection: createProj4Projection() })
+const readers = [parquetReader, csvReader, jsonReader]
+const prefs = createLocalPrefs()
+const app = createApp({ readers, projection: createProj4Projection(), prefs })
 
 // Sections, in tab order. The first one that supports a file opens first.
 const panels = [createMapPanel(), createTablePanel(), createChartsPanel(), createOverviewPanel(), createRecordPanel()]
@@ -31,7 +33,7 @@ createShell({
   sources: [createLocalSource({ folderButton: $('pickFolder'), filesButton: $('pickFiles'), input: $('fileInput'), dropOverlay: $('dropOverlay') })],
   listSamples,
   isSupported: name => readers.some(r => r.accepts(name)),
-  prefs: createLocalPrefs(),
+  prefs,
   clipboard: {
     async copy(text, label = 'Copied') {
       toast((await writeClipboard(text)) ? `${label} to clipboard` : 'Clipboard is not available here')

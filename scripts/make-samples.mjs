@@ -174,3 +174,71 @@ writeFileSync(new URL('station.json', OUT), JSON.stringify({
   station: 'Punta Negra 3', elevation_m: 2950, sensors: ['level_m', 'temp_c', 'turbidity_ntu'], owner: { name: 'Demo', contact: null }, active: true,
 }, null, 2))
 console.log('samples/station.json')
+
+// 5. GeoParquet, several items over time: soil sensors, hourly for a week, sorted by sensor
+//    (like a real export: the item column is a hex sensor_id, with a readable name next to it).
+{
+  const sensors = Array.from({ length: 6 }, (_, k) => ({
+    id: Array.from({ length: 20 }, () => '0123456789abcdef'[Math.floor(rand() * 16)]).join(''),
+    name: `Pulse-${String(k + 1).padStart(4, '0')}`,
+    at: [round(-8.32 + between(0, 0.06), 6), round(41.42 + between(0, 0.04), 6)],
+    wet: between(0.22, 0.38),
+  }))
+  const t0 = Date.UTC(2026, 5, 22, 15)
+  const ts = [], id = [], name = [], battery = [], moisture = [], temp = [], geoms = []
+  for (const s of sensors) {
+    let bat = between(3.6, 3.7)
+    for (let h = 0; h < 24 * 7; h++) {
+      if (s.name === 'Pulse-0005' && h > 24 * 5) break // stopped reporting: its latest position is older
+      bat -= between(0, 0.0008)
+      ts.push(new Date(t0 + h * 3600_000)); id.push(s.id); name.push(s.name)
+      battery.push(round(bat, 3))
+      moisture.push(round(s.wet - h * 0.0004 + (h % 24 === 6 ? 0.03 : 0) + between(-0.003, 0.003), 4))
+      temp.push(round(22 + 6 * Math.sin(((h + 9) / 24) * 2 * Math.PI) + between(-0.5, 0.5), 1))
+      geoms.push({ type: 'Point', coordinates: s.at })
+    }
+  }
+  write('soil_sensors_multi.parquet', [
+    { name: 'timestamp', data: ts, type: 'TIMESTAMP' },
+    { name: 'sensor_id', data: id, type: 'STRING' },
+    { name: 'name', data: name, type: 'STRING' },
+    { name: 'battery', data: battery, type: 'DOUBLE' },
+    { name: 'moisture_content', data: moisture, type: 'DOUBLE' },
+    { name: 'temperature', data: temp, type: 'DOUBLE' },
+    { name: 'geometry', data: geoms.map(geojsonToWkb), type: 'BYTE_ARRAY' },
+  ], geoMetadata(geoms, ['Point'], undefined))
+}
+
+// 6. Long format with several items: station | date | variable | value, pivoted on (station, date).
+{
+  const station = [], date = [], variable = [], value = []
+  const stations = ['ST-01', 'ST-02', 'ST-03', 'ST-04']
+  for (const [k, st] of stations.entries()) {
+    for (let d = 0; d < 90; d++) {
+      const day = new Date(Date.UTC(2025, 0, 1) + d * 86400_000)
+      station.push(st); date.push(day); variable.push('flow_m3_s'); value.push(round(20 + k * 8 + 6 * Math.sin(d / 14) + between(-1, 1), 2))
+      station.push(st); date.push(day); variable.push('conductivity_us_cm'); value.push(round(900 + k * 150 + between(-40, 40), 0))
+    }
+  }
+  write('stations_long_multi.parquet', [
+    { name: 'station', data: station, type: 'STRING' },
+    { name: 'date', data: date, type: 'TIMESTAMP' },
+    { name: 'variable', data: variable, type: 'STRING' },
+    { name: 'value', data: value, type: 'DOUBLE' },
+  ])
+}
+
+// 7. CSV with lon/lat columns and several items over time: river gauges, daily.
+{
+  const gauges = [['RG-Loa-1', -68.92, -22.46], ['RG-Loa-2', -69.21, -22.09], ['RG-SanPedro', -68.2, -22.9], ['RG-Salado', -68.6, -22.3], ['RG-Toconce', -68.15, -22.25]]
+  const lines = ['gauge_id,date,lon,lat,water_level_m,rain_mm']
+  for (const [k, [g, lon, lat]] of gauges.entries()) {
+    for (let d = 0; d < 60; d++) {
+      const day = new Date(Date.UTC(2025, 1, 1) + d * 86400_000).toISOString().slice(0, 10)
+      const rain = rand() < 0.15 ? round(between(1, 25), 1) : 0
+      lines.push([g, day, lon, lat, round(0.8 + k * 0.3 + 0.2 * Math.sin(d / 9) + rain / 60, 3), rain].join(','))
+    }
+  }
+  writeFileSync(new URL('river_gauges_daily.csv', OUT), lines.join('\n') + '\n')
+  console.log('samples/river_gauges_daily.csv')
+}

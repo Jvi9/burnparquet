@@ -107,6 +107,38 @@ test('long-format telemetry is pivoted and charted', async () => {
   await page.waitForSelector('#panel-charts canvas')
 })
 
+test('multi-item GeoParquet: one line per item, one point per item, items listed', async () => {
+  await open('soil_sensors_multi.parquet')
+  await page.click('.tabs button[data-tab="map"]')
+  await page.waitForSelector('#mapItemNote:not([hidden])')
+  assert.match(await page.textContent('#mapItemNote'), /^6 items by sensor_id · each shown at its latest position/)
+  assert.equal(await page.$eval('#colorBySelect', s => s.value), '\u0001item')
+  await page.click('.tabs button[data-tab="charts"]')
+  await page.waitForSelector('#itemBar:not([hidden])')
+  assert.equal(await page.locator('#itemBar .item-chip').count(), 6)
+  await page.click('#itemBar .item-chip >> nth=0')
+  assert.match(await page.textContent('#itemBar .item-bar-title'), /^5 of 6 items/)
+  await page.click('.tabs button[data-tab="overview"]')
+  assert.equal(await page.locator('#itemsBox tbody tr').count(), 6)
+})
+
+test('"Items by" can be changed and is remembered for the file', async () => {
+  await page.selectOption('#itemsBy', '')
+  assert.equal(await state(() => window.burnparquet.state.shape.kind), 'single-series')
+  await open('station.json')
+  await open('soil_sensors_multi.parquet')
+  assert.equal(await state(() => window.burnparquet.state.shape.itemCol), null)
+  await page.click('.tabs button[data-tab="overview"]')
+  await page.selectOption('#itemsBy', '*auto*')
+  assert.equal(await state(() => window.burnparquet.state.shape.itemCol), 'sensor_id')
+})
+
+test('CSV with lon/lat opens on the map with its items', async () => {
+  await open('river_gauges_daily.csv')
+  assert.equal(await state(() => window.burnparquet.state.geo.features.length), 5)
+  assert.equal(await state(() => window.burnparquet.state.shape.itemCol), 'gauge_id')
+})
+
 test('JSON documents open in the record view', async () => {
   await open('station.json')
   assert.equal(await state(() => window.burnparquet.state.status), 'document')

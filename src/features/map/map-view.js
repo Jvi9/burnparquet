@@ -26,7 +26,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   const $ = id => root.querySelector(`#${id}`)
   const copyText = (text, label) => clipboard.copy(text, label)
   const ui = {
-    container: $('map'), basemap: $('basemapSelect'), colorBy: $('colorBySelect'), legend: $('mapLegend'),
+    container: $('map'), basemap: $('basemapSelect'), colorBy: $('colorBySelect'), legend: $('mapLegend'), itemNote: $('mapItemNote'),
     fit: $('fitData'), draw: $('drawBbox'), goto: $('gotoBboxToggle'), gotoForm: $('gotoBboxForm'),
     gotoInput: $('gotoBboxInput'), gotoCrs: $('gotoBboxCrs'), coords: $('cursorCoords'),
     bboxPanel: $('bboxPanel'), bboxWgs: $('bboxWgs84'), bboxNative: $('bboxNative'), bboxNativeRow: $('bboxNativeRow'),
@@ -91,8 +91,11 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
 
   // ---- layers -------------------------------------------------------------
 
+  const ITEM = '\u0001item' // "Colour by" value for item colours (the same colours as the chart lines)
+
   function colorExpr() {
     if (!colorCol || !layer) return dataColor()
+    if (colorCol === ITEM) { renderItemLegend(); return ['coalesce', ['get', 'c'], dataColor()] }
     const vals = layer.features.map(f => f.properties.v).filter(v => typeof v === 'number' && Number.isFinite(v))
     if (!vals.length) return dataColor()
     let min = Infinity, max = -Infinity
@@ -109,6 +112,15 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     ui.legend.hidden = false
     ui.legend.innerHTML = `<div class="legend-title"></div><div class="legend-ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div><div class="legend-scale"><span>${formatNumber(min)}</span><span>${formatNumber(max)}</span></div>`
     ui.legend.querySelector('.legend-title').textContent = colorCol
+  }
+
+  function renderItemLegend() {
+    const items = layer.items ?? []
+    ui.legend.hidden = !items.length
+    const rows = items.slice(0, 8).map(it => `<div class="legend-item"><span class="swatch" style="background:${it.color}"></span><span></span></div>`).join('')
+    ui.legend.innerHTML = `<div class="legend-title"></div>${rows}${items.length > 8 ? `<div class="legend-scale">+${(items.length - 8).toLocaleString('en-US')} more</div>` : ''}`
+    ui.legend.querySelector('.legend-title').textContent = layer.itemTitle
+    ui.legend.querySelectorAll('.legend-item span:last-child').forEach((n, i) => { n.textContent = items[i].name })
   }
 
   function addDataLayers() {
@@ -261,10 +273,18 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     if (hits.length) onSelect(hits[0].properties.rid, 'map')
   }
 
+  /** Room for the toolbar (top), the coordinates and item note (bottom) and the zoom buttons (right). */
+  function fitPadding() {
+    const { offsetWidth: w, offsetHeight: h } = ui.container
+    const scale = Math.min(1, w / 600, h / 400)
+    const legend = ui.legend.hidden ? 0 : ui.legend.offsetWidth + 20 // keeps data out from under the legend
+    return { top: 80 * scale, bottom: 96 * scale, left: 40 * scale, right: Math.max(60, legend) * scale }
+  }
+
   function fitTo(b) {
     if (!map || !b) return
     const pad = b[0] === b[2] && b[1] === b[3] ? 0.01 : 0
-    map.fitBounds([[b[0] - pad, b[1] - pad], [b[2] + pad, b[3] + pad]], { padding: 40, maxZoom: 16, duration: 600 })
+    map.fitBounds([[b[0] - pad, b[1] - pad], [b[2] + pad, b[3] + pad]], { padding: fitPadding(), maxZoom: 16, duration: 600 })
   }
 
   // ---- UI wiring ------------------------------------------------------------
@@ -272,7 +292,12 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   ui.basemap.onchange = () => setBasemap(ui.basemap.value)
   ui.colorBy.onchange = () => {
     colorCol = ui.colorBy.value
-    if (layer) for (const f of layer.features) f.properties.v = colorCol ? layer.getValue(f.id, colorCol) : undefined
+    if (layer) {
+      for (const f of layer.features) {
+        f.properties.v = colorCol && colorCol !== ITEM ? layer.getValue(f.id, colorCol) : undefined
+        f.properties.c = colorCol === ITEM ? layer.itemColor(f.id) : undefined
+      }
+    }
     pushData()
     refreshColors()
   }
@@ -323,19 +348,24 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       if (pendingFly !== null) { const rid = pendingFly; pendingFly = null; pendingFit = false; flyToRow(rid); return }
       if (pendingFit && layer?.extent && map.getSource('data')) { pendingFit = false; fitTo(layer.extent) }
     },
-    /** layer: { features, bboxes, extent, projection, crs, numericColumns, getValue } or null */
+    /** layer: { features, bboxes, extent, projection, crs, numericColumns, getValue,
+     *          items?: [{name, color}], itemTitle?, itemColor?(rid), itemNote? } or null */
     setLayer(next, { fit = true } = {}) {
       layer = next
       visible = null
       selected = null
       pendingFly = null
-      const keep = layer?.numericColumns.includes(colorCol) ? colorCol : ''
-      ui.colorBy.replaceChildren(new Option('Single colour', ''), ...(layer?.numericColumns ?? []).map(c => new Option(c, c)))
+      const grouped = !!layer?.items?.length
+      const keep = layer?.numericColumns.includes(colorCol) ? colorCol : grouped ? ITEM : ''
+      const itemOption = grouped ? [new Option(`Item (${layer.itemTitle})`, ITEM)] : []
+      ui.colorBy.replaceChildren(new Option('Single colour', ''), ...itemOption, ...(layer?.numericColumns ?? []).map(c => new Option(c, c)))
       ui.colorBy.value = keep
       ui.colorBy.dispatchEvent(new Event('change'))
       ui.gotoCrs.replaceChildren(new Option('lon/lat (WGS84)', 'wgs84'))
       if (layer && !layer.projection.identity) ui.gotoCrs.add(new Option(`${layer.crs.code ?? 'File CRS'} (file)`, 'native'))
       ui.mapNote.hidden = true
+      ui.itemNote.hidden = !layer?.itemNote
+      ui.itemNote.textContent = layer?.itemNote ?? ''
       renderBboxPanel()
       if (!map || !map.getSource('data')) { pendingFit = fit; return }
       pushData()

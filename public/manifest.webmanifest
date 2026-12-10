@@ -1,7 +1,7 @@
 {
   "name": "BurnParquet",
   "short_name": "BurnParquet",
-  "description": "Open Parquet, GeoParquet and JSON files in your browser. Nothing is uploaded.",
+  "description": "Open Parquet, GeoParquet, CSV and JSON files in your browser. Nothing is uploaded.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -20,7 +20,9 @@
       "accept": {
         "application/vnd.apache.parquet": [".parquet", ".geoparquet", ".pq"],
         "application/geo+json": [".geojson"],
-        "application/json": [".json"]
+        "application/json": [".json"],
+        "text/csv": [".csv"],
+        "text/tab-separated-values": [".tsv"]
       }
     }
   ],

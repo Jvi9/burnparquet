@@ -68,3 +68,110 @@ export function toWkb(g) {
 }
 
 export const toWkbHex = g => Array.from(toWkb(g), b => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+
+// ---- parsing (CSV geometry columns) -------------------------------------------
+
+const TYPES = Object.fromEntries(Object.entries(CODES).map(([k, v]) => [v, k]))
+const UPPER = Object.fromEntries(Object.keys(CODES).map(k => [k.toUpperCase(), k]))
+
+/**
+ * WKT or EWKT ("SRID=32719;POINT(…)") → { geometry, srid }. Z is kept, M is dropped.
+ * Returns null when the text is not WKT.
+ */
+export function parseWkt(text) {
+  if (typeof text !== 'string') return null
+  let s = text.trim()
+  let srid = null
+  const m = /^SRID=(\d+);/i.exec(s)
+  if (m) { srid = Number(m[1]); s = s.slice(m[0].length) }
+  let i = 0
+  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++ }
+  const word = () => { ws(); const st = i; while (i < s.length && /[A-Za-z]/.test(s[i])) i++; return s.slice(st, i).toUpperCase() }
+  const expect = c => { ws(); if (s[i] !== c) throw new Error(`expected ${c}`); i++ }
+  const peek = () => { ws(); return s[i] }
+  const position = () => {
+    const nums = []
+    for (;;) {
+      ws()
+      const st = i
+      while (i < s.length && /[-+0-9.eE]/.test(s[i])) i++
+      if (st === i) break
+      nums.push(Number(s.slice(st, i)))
+    }
+    if (nums.length < 2 || nums.some(Number.isNaN)) throw new Error('bad position')
+    return nums
+  }
+  const list = item => { expect('('); const out = [item()]; while (peek() === ',') { i++; out.push(item()) } expect(')'); return out }
+  const geometry = () => {
+    const type = UPPER[word()]
+    if (!type) throw new Error('unknown type')
+    const empty = () => (type === 'GeometryCollection' ? { type, geometries: [] } : { type, coordinates: [] })
+    const dims = word() // '', 'Z', 'M', 'ZM' or 'EMPTY'
+    if (dims === 'EMPTY') return empty()
+    if (dims && word() === 'EMPTY') return empty()
+    const keep = p => (dims === 'M' ? p.slice(0, 2) : p.slice(0, 3))
+    const pt = () => keep(position())
+    const line = () => list(pt)
+    const poly = () => list(line)
+    const mpoint = () => list(() => (peek() === '(' ? (expect('('), (p => (expect(')'), p))(pt())) : pt()))
+    switch (type) {
+      case 'Point': { expect('('); const p = pt(); expect(')'); return { type, coordinates: p } }
+      case 'LineString': return { type, coordinates: line() }
+      case 'Polygon': return { type, coordinates: poly() }
+      case 'MultiPoint': return { type, coordinates: mpoint() }
+      case 'MultiLineString': return { type, coordinates: list(line) }
+      case 'MultiPolygon': return { type, coordinates: list(poly) }
+      case 'GeometryCollection': return { type, geometries: list(geometry) }
+    }
+  }
+  try {
+    const g = geometry()
+    ws()
+    if (i !== s.length) return null
+    return { geometry: g, srid }
+  } catch {
+    return null
+  }
+}
+
+/** Hex WKB or EWKB (PostGIS) → { geometry, srid }, or null. */
+export function parseWkbHex(text) {
+  if (typeof text !== 'string' || text.length < 10 || text.length % 2 || !/^0[01][0-9a-fA-F]+$/.test(text)) return null
+  const bytes = new Uint8Array(text.length / 2)
+  for (let k = 0; k < bytes.length; k++) bytes[k] = parseInt(text.substr(k * 2, 2), 16)
+  const dv = new DataView(bytes.buffer)
+  let o = 0
+  let srid = null
+  const read = () => {
+    const le = dv.getUint8(o) === 1
+    o += 1
+    let t = dv.getUint32(o, le)
+    o += 4
+    let z = false, m = false
+    if (t & 0x20000000) { srid = dv.getUint32(o, le); o += 4 }
+    if (t & 0x80000000) z = true
+    if (t & 0x40000000) m = true
+    t &= 0x0fffffff
+    if (t >= 3000) { z = m = true; t -= 3000 } else if (t >= 2000) { m = true; t -= 2000 } else if (t >= 1000) { z = true; t -= 1000 }
+    const type = TYPES[t]
+    if (!type) throw new Error('unknown WKB type')
+    const dims = 2 + z + m
+    const u32 = () => { const v = dv.getUint32(o, le); o += 4; return v }
+    const pt = () => { const p = []; for (let d = 0; d < dims; d++) { p.push(dv.getFloat64(o, le)); o += 8 } return z ? p.slice(0, 3) : p.slice(0, 2) }
+    const line = () => Array.from({ length: u32() }, pt)
+    const many = () => Array.from({ length: u32() }, () => read())
+    switch (type) {
+      case 'Point': { const p = pt(); return { type, coordinates: p.some(Number.isNaN) ? [] : p } }
+      case 'LineString': return { type, coordinates: line() }
+      case 'Polygon': return { type, coordinates: Array.from({ length: u32() }, line) }
+      case 'GeometryCollection': return { type, geometries: many() }
+      default: return { type, coordinates: many().map(g => g.coordinates) }
+    }
+  }
+  try {
+    const geometry = read()
+    return o === bytes.length ? { geometry, srid } : null
+  } catch {
+    return null
+  }
+}

@@ -28,6 +28,11 @@ export async function openParquet(file) {
       const rows = await parquetReadObjects({ file: buffer, metadata, compressors, rowStart, rowEnd })
       return rows.map(cleanRow)
     },
+    /** Only these columns, every row: Parquet is columnar, so the rest of the file is never decoded. */
+    async readColumns(names) {
+      const rows = await parquetReadObjects({ file: buffer, metadata, compressors, columns: names })
+      return rows.map(cleanRow)
+    },
   }
 }
 

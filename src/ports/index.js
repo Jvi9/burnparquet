@@ -28,10 +28,12 @@
 /**
  * What a reader returns. Tables have rows read lazily; other files are a "document".
  * @typedef {object} Source
- * @property {string} kind            'parquet' | 'geojson' | 'json-rows' | 'document'
+ * @property {string} kind            'parquet' | 'csv' | 'geojson' | 'json-rows' | 'document'
  * @property {number} [numRows]
  * @property {import('../core/dataset.js').Column[]} [columns]
  * @property {(start: number, end: number) => Promise<object[]>} [readRows]
+ * @property {(names: string[]) => Promise<object[]>} [readColumns]  optional: every row, only these
+ *           columns. Used for the whole-file item check; offer it only when it is much cheaper than readRows.
  * @property {object} [meta]          format facts: { metadata, kv, geoMeta } for Parquet
  * @property {string} [documentKind]  'json' | 'text' for documents
  * @property {*} [data]               the document content
@@ -44,7 +46,7 @@
  */
 
 /**
- * PrefsPort: small remembered settings (theme, basemap).
+ * PrefsPort: small remembered settings (theme, basemap, "Items by" per file).
  * @typedef {object} Prefs
  * @property {(key: string) => string|null} get
  * @property {(key: string, value: string) => void} set

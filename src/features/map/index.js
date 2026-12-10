@@ -1,14 +1,17 @@
 // MAP · the data on a map.
 // Shows:    features reprojected to lon/lat; cursor coordinates (lon/lat + file CRS); bbox drawing,
 //           typing and filtering; basemap switcher; colour by a numeric column; the selected feature,
-//           with its geometry copied as WKT or WKB (hex) in WGS84 or the file's CRS.
+//           with its geometry copied as WKT or WKB (hex) in WGS84 or the file's CRS. Files with several
+//           items show one feature per item at its latest row, coloured like the item's chart line.
 // Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON).
-// Listens:  dataset, rows, view, bbox, selection, theme.
+// Listens:  dataset, rows, view, bbox, shape, selection, theme.
 // Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn).
 // MapLibre is heavy, so map-view.js is imported only the first time the map is shown.
 import './map.css'
 import { mapCoordinates, geometrySummary } from '../../core/geo.js'
 import { toWkt, toWkbHex } from '../../core/wkt.js'
+import { itemKey, itemName } from '../../core/shape.js'
+import { getPalette, ROLES } from '../../ui/palettes.js'
 
 const TEMPLATE = `
   <div class="map-wrap">
@@ -54,16 +57,27 @@ const TEMPLATE = `
     </div>
     <div id="mapLegend" class="map-card legend" hidden></div>
     <div id="mapNote" class="map-note" hidden></div>
+    <div id="mapItemNote" class="map-item-note" hidden></div>
     <div id="cursorCoords" class="coords" title="Click to copy lon, lat">Move the cursor over the map</div>
   </div>`
 
 function layerFrom(state) {
   const g = state.geo
   if (!g?.projection) return null
-  return {
+  const layer = {
     features: g.features, bboxes: g.bboxes, extent: g.extent, projection: g.projection, crs: g.crs,
-    numericColumns: state.numericColumns, getValue: (rid, col) => state.rows[rid]?.[col],
+    numericColumns: state.numericColumns, getValue: (rid, col) => state.rows[rid]?.[col], itemNote: g.itemNote ?? null,
   }
+  const sh = state.shape
+  if (g.itemNote && sh?.items.length > 1) {
+    // Same palette and order as the chart lines, so an item has one colour everywhere.
+    const colors = getPalette(ROLES.series, sh.items.length)
+    const byKey = new Map(sh.items.map((it, i) => [it.key, colors[i]]))
+    layer.items = sh.items.map((it, i) => ({ name: itemName(it), color: colors[i] }))
+    layer.itemTitle = sh.itemCol
+    layer.itemColor = rid => byKey.get(itemKey(state.rows[rid]?.[sh.itemCol])) ?? null
+  }
+  return layer
 }
 
 /** Geometry of the selected row in WGS84 ('wgs84') or as stored in the file ('native'). */
@@ -96,7 +110,10 @@ export function createMapPanel() {
     const g = state.selection ? state.rows[state.selection.rid]?.[state.geo?.column] : null
     panel.hidden = !g?.type
     if (panel.hidden) return
-    $('featureTitle').textContent = `Row ${(state.selection.rid + 1).toLocaleString('en-US')}`
+    const row = `Row ${(state.selection.rid + 1).toLocaleString('en-US')}`
+    const sh = state.shape
+    const it = sh?.items.length > 1 ? sh.items.find(i => i.key === itemKey(state.rows[state.selection.rid]?.[sh.itemCol])) : null
+    $('featureTitle').textContent = it ? `${itemName(it)} · ${row}` : row
     $('featureSummary').textContent = geometrySummary(g)
     const sel = $('featureCrs')
     const p = state.geo.projection
@@ -136,15 +153,15 @@ export function createMapPanel() {
     },
     async update(state, changes) {
       current = state
-      if (['selection', 'dataset', 'rows'].some(c => changes.has(c))) renderFeature(state)
+      if (['selection', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) renderFeature(state)
       const mv = await getView()
-      if (changes.has('dataset') || changes.has('rows')) {
+      if (changes.has('dataset') || changes.has('rows') || changes.has('shape')) {
         mv.setLayer(layerFrom(state), { fit: changes.has('dataset') })
         mv.note(state.geo?.note)
       }
       if (changes.has('bbox') && !state.bbox && mv.bbox) mv.clearBbox()
-      if (['dataset', 'rows', 'view', 'bbox'].some(c => changes.has(c))) mv.setVisible(state.bboxFilter ? new Set(state.view) : null)
-      if (state.selection && (changes.has('selection') || changes.has('dataset') || changes.has('rows'))) {
+      if (['dataset', 'rows', 'view', 'bbox', 'shape'].some(c => changes.has(c))) mv.setVisible(state.bboxFilter ? new Set(state.view) : null)
+      if (state.selection && ['selection', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) {
         mv.select(state.selection.rid, { fly: changes.has('selection') && state.selection.from !== 'map' })
       }
       if (changes.has('theme')) mv.refreshTheme()

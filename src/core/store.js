@@ -2,7 +2,7 @@
 // panels read it and get told which parts changed.
 
 /** Change names panels can react to. */
-export const CHANGES = ['status', 'dataset', 'rows', 'view', 'selection', 'bbox', 'theme']
+export const CHANGES = ['status', 'dataset', 'rows', 'view', 'selection', 'bbox', 'shape', 'theme']
 
 export function createStore(initial) {
   let state = initial

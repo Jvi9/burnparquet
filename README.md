@@ -1,6 +1,6 @@
 # 🔥 BurnParquet
 
-**Look inside Parquet, GeoParquet and JSON files in your browser, with a map.**
+**Look inside Parquet, GeoParquet, CSV and JSON files in your browser, with a map.**
 
 BurnParquet is for people who work with technical data (mining logs, water sensor telemetry, survey layers) and want a quick look inside a file without opening a notebook, a GIS or an IDE. Everything runs in the browser tab: **files are never uploaded**.
 

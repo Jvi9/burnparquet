@@ -5,3 +5,10 @@
 .graph-wrapper { position: relative; height: 220px; }
 .graph-card h4 { margin: 0; font-size: 14px; font-weight: 700; color: var(--text); }
 .graph-sub { margin: 2px 0 10px; font-size: 11.5px; color: #8a8f98; }
+.item-bar { margin: 8px 0 4px; padding: 8px 10px; }
+.item-bar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+.item-bar-title { font-weight: 600; font-size: 12.5px; }
+.item-bar button.link { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font-size: 12px; }
+.item-bar input[type=search] { padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--text); font-size: 12px; }
+.item-bar .chips { max-height: 120px; overflow: auto; }
+.item-chip .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }

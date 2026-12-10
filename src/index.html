@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BurnParquet · Parquet & GeoParquet explorer</title>
-  <meta name="description" content="Open Parquet, GeoParquet and JSON files in your browser. Nothing is uploaded.">
+  <meta name="description" content="Open Parquet, GeoParquet, CSV and JSON files in your browser. Nothing is uploaded.">
   <meta name="theme-color" content="#303f9f">
   <script>document.documentElement.dataset.theme = (() => { try { return localStorage.getItem('bp.theme') } catch { return null } })() || 'cosmic'</script>
   <link rel="icon" href="__ICON__">
@@ -14,13 +14,13 @@
 <aside id="sidebar">
   <div class="brand">
     <span class="logo">🔥</span>
-    <div><strong>BurnParquet</strong><small>Parquet · GeoParquet · JSON</small></div>
+    <div><strong>BurnParquet</strong><small>Parquet · GeoParquet · CSV · JSON</small></div>
   </div>
 
   <div class="open-buttons">
     <button id="pickFolder" class="primary">Open folder</button>
     <button id="pickFiles">Open files</button>
-    <input type="file" id="fileInput" multiple accept=".parquet,.geoparquet,.pq,.json,.geojson,.txt" hidden>
+    <input type="file" id="fileInput" multiple accept=".parquet,.geoparquet,.pq,.csv,.tsv,.json,.geojson,.txt" hidden>
   </div>
   <p class="hint">or drop files or folders anywhere.</p>
   <p id="folderHint" class="hint" hidden>This browser cannot open folders with a button; drop the folder instead.</p>
@@ -43,7 +43,7 @@
 <main>
   <section id="welcome">
     <h1>🔥 BurnParquet</h1>
-    <p>Look inside Parquet, GeoParquet and JSON files without a notebook or a GIS.
+    <p>Look inside Parquet, GeoParquet, CSV and JSON files without a notebook or a GIS.
       Everything runs in this browser tab, so your files are never uploaded.</p>
     <ul>
       <li><b>Open a folder</b> or <b>drop files</b> to browse them.</li>

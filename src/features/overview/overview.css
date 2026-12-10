@@ -15,3 +15,9 @@
 .stat-range, .stat-nulls { font-size: 10px; color: var(--muted); margin-top: 3px; font-family: var(--mono); }
 .stat-range { color: var(--link); }
 #schemaTable { flex: none; }
+.items-summary { margin: 0 0 8px; }
+.items-by { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+.items-by select { border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); padding: 3px 6px; }
+.items-table { max-height: 360px; }
+.items-table .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.items-table .swatch.empty { border: 1px solid var(--border); }
