@@ -83,6 +83,21 @@
 }
 .map-note[hidden] { display: none; }
 .map-note button { flex: none; border: none; background: none; color: inherit; padding: 2px; cursor: pointer; }
+.map-note .note-action { border: 1px solid currentColor; border-radius: 5px; padding: 2px 8px; font-weight: 600; font-size: 12px; white-space: nowrap; }
+/* Coordinate system card (Set / repair the CRS) */
+.map-card.goto.crs { width: 360px; display: flex; flex-direction: column; gap: 6px; }
+.map-card.crs h4 { margin: 0; }
+.map-card.crs .crs-now { color: var(--text); overflow-wrap: anywhere; }
+.map-card.crs textarea { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: 12px; resize: vertical; }
+.map-card.crs .crs-picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.map-card.crs .crs-picks button { font-size: 12px; padding: 3px 8px; }
+.map-card.crs .crs-utm { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.map-card.crs .crs-utm input { width: 58px; padding: 3px 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--text); }
+.map-card.crs .crs-utm select { flex: none; }
+.map-card.crs .crs-error { color: #b54708; font-weight: 600; overflow-wrap: anywhere; }
+.map-card.crs .row { margin-top: 2px; }
+.map-card.crs p { margin: 0; }
+.goto-wrap > button.attention { box-shadow: 0 0 0 2px #f5a35c; }
 .replay {
   position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 3;
   width: min(640px, calc(100% - 140px)); display: flex; align-items: center; gap: 10px; padding: 8px 12px;

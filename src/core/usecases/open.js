@@ -11,6 +11,7 @@ import { initialState } from '../app.js'
 import { describeGeo } from './geo-layer.js'
 import { checkItemsInFile, forcedItemCol, withFile } from './items.js'
 import { viewOf } from './view.js'
+import { forcedCrs } from './crs.js'
 
 /** @param {import('../app.js').AppContext} ctx */
 export function openUseCases(ctx) {
@@ -32,7 +33,7 @@ export function openUseCases(ctx) {
       }
       const rows = columnar(await source.readRows(0, Math.min(pageRows, source.numRows)))
       if (my !== ctx.token) return
-      const dataset = await describe(source, rows, null, forcedItemCol(ctx, file, source))
+      const dataset = await describe(source, rows, null, forcedItemCol(ctx, file, source), forcedCrs(ctx, file, source))
       if (my !== ctx.token) return
       store.set({ ...reset, ...dataset, status: 'ready', view: computeView(dataset.rows) }, ['status', 'dataset', 'rows', 'view', 'selection', 'bbox', 'shape', 'filter'])
       checkItemsInFile(ctx, my).catch(e => console.warn('[items] whole-file check failed', e))
@@ -42,7 +43,7 @@ export function openUseCases(ctx) {
   }
 
   /** Rows plus everything derived from them: long-format pivot, roles, shape, geometry layer. */
-  async function describe(source, rows, previousGeo, force) {
+  async function describe(source, rows, previousGeo, force, crs) {
     const geoCols = source.columns.filter(c => c.isGeo)
     const longKeys = geoCols.length ? null : detectLongFormat(source.columns.map(c => c.name))
     let out
@@ -60,7 +61,7 @@ export function openUseCases(ctx) {
     out.roles = { coordinates: roles.coordinates, rowIds: roles.rowIds }
     out.timeCol = findTimeColumn(out.rows, out.columns)
     out.shape = withFile(detectShape(out.rows, out.columns, { timeCol: out.timeCol, force }), null, source, out.rows)
-    out.geo = await describeGeo(ctx.projection, source, out.rows, geoCols, previousGeo, out.shape)
+    out.geo = await describeGeo(ctx.projection, source, out.rows, geoCols, previousGeo, out.shape, crs ?? previousGeo?.override ?? null)
     out.quality = assess(out)
     return out
   }

@@ -6,6 +6,7 @@ import { parquetReader } from './adapters/readers/parquet.js'
 import { jsonReader } from './adapters/readers/json.js'
 import { csvReader } from './adapters/readers/csv.js'
 import { shapefileReader } from './adapters/readers/shapefile.js'
+import { gpkgReader } from './adapters/readers/gpkg.js'
 import { ndjsonReader } from './adapters/readers/ndjson.js'
 import { createProj4Projection } from './adapters/projection/proj4.js'
 import { createLocalSource } from './adapters/sources/local.js'
@@ -26,7 +27,7 @@ import { createSummaryPanel } from './features/summary/index.js'
 import { createRecordPanel } from './features/record/index.js'
 
 // Driven side: file formats and coordinate systems.
-const readers = [parquetReader, csvReader, ndjsonReader, jsonReader, shapefileReader]
+const readers = [parquetReader, csvReader, ndjsonReader, jsonReader, shapefileReader, gpkgReader]
 const prefs = createLocalPrefs()
 const app = createApp({ readers, projection: createProj4Projection(), prefs })
 

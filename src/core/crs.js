@@ -6,7 +6,7 @@ const LONLAT = new Set(['OGC:CRS84', 'EPSG:4326', 'OGC:CRS83', 'EPSG:4269', 'EPS
  * @typedef {object} CrsInfo
  * @property {string|null} code    e.g. EPSG:32719
  * @property {string} label        for display
- * @property {object|null} def     PROJJSON when the file carries it
+ * @property {object|string|null} def  PROJJSON, WKT or a proj4 string, when known
  * @property {boolean} geographic  coordinates are lon/lat (no projection needed)
  * @property {boolean} unknown     the file says it does not know
  *
@@ -95,4 +95,38 @@ export function builtinDefinition(code) {
   if (n >= 32601 && n <= 32660) return `+proj=utm +zone=${n - 32600} +datum=WGS84 +units=m +no_defs`
   if (n >= 32701 && n <= 32760) return `+proj=utm +zone=${n - 32700} +south +datum=WGS84 +units=m +no_defs`
   return null
+}
+
+/**
+ * A CRS typed by hand (the map's "Coordinate system" card): "EPSG:32719", "32719", "epsg 32719",
+ * "UTM 19S", a proj4 string, WKT or PROJJSON. Throws an Error with a readable message.
+ * @param {string} text
+ * @returns {CrsInfo}
+ */
+export function parseCrsText(text) {
+  const s = String(text ?? '').trim()
+  if (!s) throw new Error('Type an EPSG code, a proj4 string or WKT.')
+  if (WKT.test(s)) return fromWkt(s)
+  if (s.startsWith('{')) {
+    let pj
+    try { pj = JSON.parse(s) } catch { throw new Error('This looks like PROJJSON but is not valid JSON.') }
+    return fromProjjson(pj)
+  }
+  if (s.startsWith('+')) {
+    if (!/\+proj=\w+/.test(s)) throw new Error('A proj4 string needs +proj=…')
+    const geographic = /\+proj=(longlat|latlong|lonlat|latlon)\b/.test(s)
+    return { code: null, label: s.length > 60 ? `${s.slice(0, 57)}…` : s, def: geographic ? null : s, geographic, unknown: false }
+  }
+  const utm = /^(?:WGS\s*84\s*\/?\s*)?UTM\s*(?:zone\s*)?(\d{1,2})\s*([NS])$/i.exec(s)
+  if (utm) {
+    const zone = Number(utm[1])
+    if (zone < 1 || zone > 60) throw new Error('UTM zones go from 1 to 60.')
+    return fromCode(`EPSG:${(utm[2].toUpperCase() === 'N' ? 32600 : 32700) + zone}`)
+  }
+  const code = /^(?:(EPSG|ESRI|OGC|IAU_2015)\s*[: ]+\s*)?(\d{3,6}|CRS84)$/i.exec(s)
+  if (code) {
+    const auth = (code[1] ?? (code[2].toUpperCase() === 'CRS84' ? 'OGC' : 'EPSG')).toUpperCase()
+    return fromCode(`${auth}:${code[2].toUpperCase()}`)
+  }
+  throw new Error(`Not a CRS: "${s.length > 40 ? `${s.slice(0, 37)}…` : s}". Try EPSG:32719, UTM 19S, a proj4 string or WKT.`)
 }

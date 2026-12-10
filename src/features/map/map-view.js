@@ -543,11 +543,16 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       pushData()
       refreshColors()
     },
-    note(text) {
+    /** A note over the map, closable; `action` adds a button ({ label, run }). */
+    note(text, action = null) {
       ui.mapNote.hidden = !text
-      ui.mapNote.innerHTML = text ? `<span>${escapeHtml(text)}</span><button title="Hide this note">${icon('close', 11)}</button>` : ''
-      const close = ui.mapNote.querySelector('button')
-      if (close) close.onclick = () => { ui.mapNote.hidden = true }
+      ui.mapNote.innerHTML = text
+        ? `<span>${escapeHtml(text)}</span>${action ? `<button class="note-action">${escapeHtml(action.label)}</button>` : ''}<button class="note-close" title="Hide this note">${icon('close', 11)}</button>`
+        : ''
+      const close = ui.mapNote.querySelector('.note-close')
+      if (close) /** @type {HTMLElement} */ (close).onclick = () => { ui.mapNote.hidden = true }
+      const act = ui.mapNote.querySelector('.note-action')
+      if (act && action) /** @type {HTMLElement} */ (act).onclick = () => action.run()
     },
     clearBbox() { ui.bboxFilter.checked = false; setBbox(null, { notify: false }) },
     get bbox() { return bbox },

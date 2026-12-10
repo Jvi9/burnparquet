@@ -71,7 +71,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
   store.subscribe((state, changes) => {
     for (const p of panels) for (const c of changes) pending.get(p.id).add(c)
     if (changes.has('status') || changes.has('dataset')) renderScreen(state)
-    if (['status', 'dataset', 'rows', 'view', 'bbox', 'filter'].some(c => changes.has(c))) renderHeader(state)
+    if (['status', 'dataset', 'rows', 'view', 'bbox', 'filter', 'geo'].some(c => changes.has(c))) renderHeader(state)
     for (const p of drawers) flush(p)
     if (state.status === 'ready' && changes.has('dataset')) {
       for (const p of tabs) $(`tab-${p.id}`).hidden = !p.supports(state)
@@ -106,7 +106,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
       badges.push(loaded < src.numRows ? `${formatCount(loaded)} of ${formatCount(src.numRows)} rows loaded` : `${formatCount(src.numRows)} rows`)
       if (state.long) badges.push(`${formatCount(state.rows.length)} rows after pivot`)
       badges.push(`${state.columns.length} columns`)
-      if (state.geo) badges.push({ icon: 'globe', text: state.geo.crs.label })
+      if (state.geo) badges.push({ icon: 'globe', text: state.geo.override ? `${state.geo.crs.label} (set by you)` : state.geo.crs.label })
       if (state.long) badges.push(`pivoted from long format (${state.long.variables.length} variables)`)
       if (loaded < src.numRows) {
         loadMore.hidden = false

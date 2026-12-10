@@ -60,13 +60,13 @@ export function createOverviewPanel() {
     },
     update(state, changes) {
       current = state
-      if (['dataset', 'rows', 'shape', 'view'].some(c => changes.has(c))) headline.innerHTML = headlineHtml(state)
-      if (['dataset', 'rows', 'shape'].some(c => changes.has(c))) {
+      if (['dataset', 'rows', 'shape', 'view', 'geo'].some(c => changes.has(c))) headline.innerHTML = headlineHtml(state)
+      if (['dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) {
         itemsBox.innerHTML = itemsSection(state)
         checks.innerHTML = checksHtml(state)
         checks.hidden = !checks.innerHTML
       }
-      if (!['dataset', 'rows', 'view'].some(c => changes.has(c))) return
+      if (!['dataset', 'rows', 'view', 'geo'].some(c => changes.has(c))) return
       const cards = measureCards(state)
       measures.innerHTML = cards || '<p class="muted small">No numeric measures. Text, dates, coordinates and ids are listed under All columns.</p>'
       factsBox.innerHTML = factList(state).map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')
@@ -133,7 +133,8 @@ function headlineHtml(state) {
   if (geo) {
     const warn = !geo.projection || geo.note
     const ext = geo.extent ? `[${geo.extent.map(v => +v.toFixed(2)).join(', ')}]` : ''
-    tiles.push(tile('Where', escapeHtml(geo.crs.label), warn ? escapeHtml(geo.note ?? 'not placed on the map') : escapeHtml(ext), `wide${warn ? ' warn' : ''}`))
+    const label = `${escapeHtml(geo.crs.label)}${geo.override ? ' <span class="muted">(set by you)</span>' : ''}`
+    tiles.push(tile('Where', label, warn ? escapeHtml(geo.note ?? 'not placed on the map') : escapeHtml(ext), `wide${warn ? ' warn' : ''}`))
   }
 
   if (!numericColumns.length && !shape?.itemCol) tiles.push(tile('Charts', 'none', 'no numeric measures'))
@@ -232,13 +233,19 @@ function factList({ file, source, columns, rows, rawRows, long, geo }) {
       const g = source.meta.geometryFrom
       if (g) items.push(['Geometry', Array.isArray(g) ? `points from ${g.join(', ')}` : `parsed from "${g}" (WKT/WKB)`])
     }
+    if (source.kind === 'gpkg') {
+      items.push(['Layer', source.meta.layer])
+      if (source.meta.geometryType) items.push(['Geometry type', source.meta.geometryType])
+      if (source.meta.otherLayers.length) items.push(['Other layers (not shown)', source.meta.otherLayers.join(', ')])
+    }
     if (source.kind === 'shapefile') {
       items.push(['Shape type', source.meta.shapeType])
       if (source.meta.encoding) items.push(['Text encoding', source.meta.encoding])
       if (source.meta.missing.length) items.push(['Missing', source.meta.missing.map(x => `.${x}`).join(', ')])
     }
   }
-  if (geo) items.push(['CRS', geo.crs.label])
+  if (geo) items.push(['CRS', geo.override ? `${geo.crs.label} (set by you)` : geo.crs.label])
+  if (geo?.override) items.push(['CRS in the file', geo.fileCrs.label])
   if (long) items.push(['Long format', `pivoted on ${long.keys.join(', ')} → ${long.variables.length} variables (${formatCount(rows.length)} wide rows)`])
   if (geo?.extent) items.push(['Extent (lon/lat)', `[${geo.extent.map(v => +v.toFixed(5)).join(', ')}]`])
   return items

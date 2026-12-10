@@ -1,6 +1,6 @@
 // Generates the small sample files in samples/ used to try and test BurnParquet.
 // Run with: npm run samples
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { geojsonToWkb, parquetWriteBuffer } from 'hyparquet-writer'
 import proj4 from 'proj4'
@@ -270,4 +270,67 @@ console.log('samples/station.json')
     { name: 'wave_height_m', data: wave, type: 'DOUBLE' },
     { name: 'geometry', data: geoms.map(geojsonToWkb), type: 'BYTE_ARRAY' },
   ], geoMetadata(geoms, ['Point'], undefined))
+}
+
+// 9. GeoPackage (SQLite, written with node:sqlite, Node 22.5+): land parcels in UTM 19S with the WKT
+//    definition in gpkg_spatial_ref_sys, plus a second layer of points. One note is long enough to spill
+//    onto SQLite overflow pages, and there are enough rows for interior B-tree pages.
+{
+  const { DatabaseSync } = await import('node:sqlite')
+  const file = new URL('parcels_utm19s.gpkg', OUT)
+  rmSync(file, { force: true })
+  const db = new DatabaseSync(file.pathname)
+  const utmWkt = 'PROJCS["WGS 84 / UTM zone 19S",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-69],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",10000000],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","32719"]]'
+  db.exec(`PRAGMA page_size = 4096; PRAGMA application_id = 1196444487; PRAGMA user_version = 10400;
+    CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT NOT NULL, srs_id INTEGER PRIMARY KEY, organization TEXT NOT NULL, organization_coordsys_id INTEGER NOT NULL, definition TEXT NOT NULL, description TEXT);
+    CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL, identifier TEXT UNIQUE, description TEXT DEFAULT '', last_change DATETIME NOT NULL, min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER);
+    CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL, geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL, z TINYINT NOT NULL, m TINYINT NOT NULL, CONSTRAINT pk_geom_cols PRIMARY KEY (table_name, column_name));
+    CREATE TABLE "parcels" ("fid" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "geom" POLYGON, "parcel_code" TEXT(12), "owner" TEXT, "area_ha" REAL, "surveyed" DATE, "active" BOOLEAN, "notes" TEXT);
+    CREATE TABLE "wells" ("fid" INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "geom" POINT, "name" TEXT, "depth_m" REAL);`)
+  const srs = db.prepare('INSERT INTO gpkg_spatial_ref_sys VALUES (?, ?, ?, ?, ?, ?)')
+  srs.run('Undefined cartesian SRS', -1, 'NONE', -1, 'undefined', null)
+  srs.run('Undefined geographic SRS', 0, 'NONE', 0, 'undefined', null)
+  srs.run('WGS 84 geodetic', 4326, 'EPSG', 4326, 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AUTHORITY["EPSG","4326"]]', null)
+  srs.run('WGS 84 / UTM zone 19S', 32719, 'EPSG', 32719, utmWkt, null)
+  // GeoPackage binary: "GP", version 0, flags (little-endian, xy envelope), srs_id, envelope, WKB.
+  const gpkgGeom = (g, srsId) => {
+    const b = bboxOf([g])
+    const head = new DataView(new ArrayBuffer(40))
+    head.setUint8(0, 0x47); head.setUint8(1, 0x50); head.setUint8(2, 0); head.setUint8(3, 0b0011)
+    head.setInt32(4, srsId, true)
+    ;[b[0], b[2], b[1], b[3]].forEach((v, k) => head.setFloat64(8 + 8 * k, v, true))
+    const wkb = geojsonToWkb(g)
+    const out = new Uint8Array(40 + wkb.length)
+    out.set(new Uint8Array(head.buffer)); out.set(wkb, 40)
+    return out
+  }
+  const owners = ['Minera Norte', 'Cooperativa Loa', 'Estado de Chile', 'Agricola Calama', null]
+  const insert = db.prepare('INSERT INTO parcels (geom, parcel_code, owner, area_ha, surveyed, active, notes) VALUES (?, ?, ?, ?, ?, ?, ?)')
+  const polys = []
+  for (let i = 0; i < 140; i++) {
+    const x = 500000 + (i % 14) * 1500 + between(0, 300), y = 7500000 + Math.floor(i / 14) * 1500 + between(0, 300)
+    const w = between(600, 1300), h = between(600, 1300)
+    const g = { type: 'Polygon', coordinates: [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]].map(p => p.map(v => round(v, 2)))] }
+    polys.push(g)
+    const day = new Date(Date.UTC(2019, 0, 1) + Math.floor(between(0, 2000)) * 86400_000).toISOString().slice(0, 10)
+    const notes = i === 7 ? `Boundary dispute. ${'Survey points re-measured after the 2021 flood; see field book pages 12 to 40. '.repeat(70)}` : i % 5 === 0 ? 'fenced' : null
+    insert.run(gpkgGeom(g, 32719), `P-${String(i + 1).padStart(4, '0')}`, owners[i % owners.length], round((w * h) / 10000, 2), day, i % 4 === 0 ? 0 : 1, notes)
+  }
+  const wells = []
+  const insertWell = db.prepare('INSERT INTO wells (geom, name, depth_m) VALUES (?, ?, ?)')
+  for (let i = 0; i < 12; i++) {
+    const g = { type: 'Point', coordinates: [round(500000 + between(0, 21000), 2), round(7500000 + between(0, 15000), 2)] }
+    wells.push(g)
+    insertWell.run(gpkgGeom(g, 32719), `W-${i + 1}`, round(between(40, 300), 1))
+  }
+  const pb = bboxOf(polys), wb = bboxOf(wells)
+  const contents = db.prepare('INSERT INTO gpkg_contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  contents.run('parcels', 'features', 'parcels', 'Land parcels', '2026-01-15T00:00:00.000Z', pb[0], pb[1], pb[2], pb[3], 32719)
+  contents.run('wells', 'features', 'wells', 'Water wells', '2026-01-15T00:00:00.000Z', wb[0], wb[1], wb[2], wb[3], 32719)
+  const cols = db.prepare('INSERT INTO gpkg_geometry_columns VALUES (?, ?, ?, ?, 0, 0)')
+  cols.run('parcels', 'geom', 'POLYGON', 32719)
+  cols.run('wells', 'geom', 'POINT', 32719)
+  db.exec('VACUUM')
+  db.close()
+  console.log(`samples/parcels_utm19s.gpkg  ${(statSync(file).size / 1024).toFixed(1)} KiB`)
 }

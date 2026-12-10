@@ -104,3 +104,60 @@ test('unknown CRS: drawn in its own coordinates (local frame), not exported as l
   assert.deepEqual(s.rows[1].geometry.coordinates.slice(0, 2), [351000, 7400500])
   assert.equal(exportTable(s).lonlat, null)
 })
+
+test('repair the CRS: a .shp without .prj placed with UTM 19S, remembered per file, then reset', async () => {
+  const { createApp } = await import('../../src/core/app.js')
+  const { createProj4Projection } = await import('../../src/adapters/projection/proj4.js')
+  const { exportTable } = await import('../../src/core/export.js')
+  const saved = new Map()
+  const prefs = { get: k => saved.get(k) ?? null, set: (k, v) => saved.set(k, v) }
+  const lookups = []
+  const projection = createProj4Projection({ fetchDefinition: async code => { lookups.push(code); return null } })
+  const app = createApp({ readers: [shapefileReader], projection, prefs })
+  const shp = writeShp(1, [[350000, 7400000], [351000, 7400500], [350500, 7402000]])
+  const open = () => app.openEntry({ path: 'wells.shp', getFile: async () => asFile(shp, 'wells.shp'), sibling: async () => null })
+  await open()
+  assert.equal(app.store.get().geo.local, true)
+  app.setBbox([-1, -1, 1, 1], true)
+  const seen = []
+  app.store.subscribe((_, changes) => seen.push([...changes]))
+
+  // Errors come back as a message and change nothing.
+  assert.match((await app.setCrs('not a crs')).message, /Not a CRS/)
+  assert.match((await app.setCrs('EPSG:2154')).message, /epsg\.io/)
+  assert.deepEqual(lookups, ['EPSG:2154'])
+  assert.equal(app.store.get().geo.local, true)
+
+  assert.equal(await app.setCrs('UTM 19S'), null)
+  let s = app.store.get()
+  assert.equal(s.geo.local, false)
+  assert.equal(s.geo.note, null)
+  assert.equal(s.geo.crs.code, 'EPSG:32719')
+  assert.equal(s.geo.override.text, 'UTM 19S')
+  assert.equal(s.geo.fileCrs.unknown, true)
+  assert.ok(seen.at(-1).includes('geo'))
+  assert.equal(s.bbox, null, 'a bbox drawn in the old frame is cleared')
+  assert.equal(s.view.length, 3)
+  const [lon, lat] = s.geo.features[0].geometry.coordinates
+  assert.ok(lon > -71 && lon < -70 && lat > -24 && lat < -23, `northern Chile: ${lon}, ${lat}`)
+  // Rows still read the file's coordinates; export now has real lon/lat.
+  assert.deepEqual(s.rows[1].geometry.coordinates.slice(0, 2), [351000, 7400500])
+  assert.notEqual(exportTable(s).lonlat, null)
+  assert.equal(saved.get('crs:wells.shp:3'), 'UTM 19S')
+
+  // Opening the file again uses the remembered CRS, also after loading more rows.
+  await open()
+  s = app.store.get()
+  assert.equal(s.geo.crs.code, 'EPSG:32719')
+  assert.equal(s.geo.local, false)
+
+  // Reset: back to the file's own (unknown → local frame), and forgotten.
+  assert.equal(await app.setCrs(null), null)
+  s = app.store.get()
+  assert.equal(s.geo.local, true)
+  assert.equal(s.geo.override, null)
+  assert.deepEqual(s.rows[1].geometry.coordinates.slice(0, 2), [351000, 7400500])
+  assert.equal(saved.get('crs:wells.shp:3'), '')
+  await open()
+  assert.equal(app.store.get().geo.local, true)
+})

@@ -2,18 +2,18 @@
   "slack": 0.1,
   "files": {
     "dist/app.js": {
-      "bytes": 531135,
+      "bytes": 544394,
       "inputs": {
         "node_modules/chart.js/dist/chart.js": 126811,
         "node_modules/hyparquet-compressors/src/brotli.dictionary.js": 78724,
         "node_modules/chart.js/dist/chunks/helpers.dataset.js": 33352,
         "node_modules/proj4/lib/constants/Datum.js": 16577,
-        "src/features/overview/index.js": 11502,
+        "src/features/map/index.js": 12138,
+        "src/features/overview/index.js": 11897,
         "node_modules/@kurkle/color/dist/color.esm.js": 9239,
-        "src/features/map/index.js": 8608,
         "src/features/charts/charts-view.js": 7414,
         "node_modules/fzstd/esm/index.mjs": 7125,
-        "src/shell/shell.js": 7067,
+        "src/shell/shell.js": 7122,
         "src/core/quality.js": 6887,
         "src/adapters/readers/shapefile.js": 6666
       }
@@ -36,9 +36,9 @@
       }
     },
     "dist/chunks/chunk.js": {
-      "bytes": 18891,
+      "bytes": 18983,
       "inputs": {
-        "src/core/wkt.js": 5833,
+        "src/core/wkt.js": 5917,
         "src/ui/palettes.js": 3908,
         "src/core/columns.js": 3146,
         "src/core/geo.js": 2692,
@@ -50,21 +50,21 @@
       }
     },
     "dist/chunks/map-view.js": {
-      "bytes": 1745252,
+      "bytes": 1745423,
       "inputs": {
         "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1081971,
         "virtual:maplibre-worker": 526405,
         "src/features/map/world-110m.json": 118550,
-        "src/features/map/map-view.js": 16059,
+        "src/features/map/map-view.js": 16230,
         "src/features/map/basemaps.js": 2069
       }
     },
     "dist/app.css": {
-      "bytes": 99299,
+      "bytes": 100406,
       "inputs": {
         "node_modules/maplibre-gl/dist/maplibre-gl.css": 71504,
+        "src/features/map/map.css": 7592,
         "src/shell/shell.css": 7269,
-        "src/features/map/map.css": 6485,
         "src/ui/tokens.css": 5682,
         "src/features/overview/overview.css": 4287,
         "src/features/table/table.css": 1336,
@@ -74,20 +74,20 @@
       }
     },
     "dist/burnparquet.html": {
-      "bytes": 2710174,
+      "bytes": 2823179,
       "inputs": {
-        "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1085160,
+        "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1085191,
         "virtual:maplibre-worker": 526421,
-        "virtual-samples:samples": 174489,
+        "virtual-samples:samples": 272818,
         "node_modules/chart.js/dist/chart.js": 127087,
         "src/features/map/world-110m.json": 118566,
         "node_modules/hyparquet-compressors/src/brotli.dictionary.js": 78724,
         "node_modules/chart.js/dist/chunks/helpers.dataset.js": 33483,
         "node_modules/proj4/lib/constants/Datum.js": 16577,
-        "src/features/map/map-view.js": 16227,
-        "src/features/overview/index.js": 11565,
-        "node_modules/@kurkle/color/dist/color.esm.js": 9305,
-        "src/features/map/index.js": 8643
+        "src/features/map/map-view.js": 16400,
+        "src/features/map/index.js": 12178,
+        "src/features/overview/index.js": 11960,
+        "node_modules/@kurkle/color/dist/color.esm.js": 9305
       }
     }
   }

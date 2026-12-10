@@ -32,17 +32,20 @@ export function regroupGeo(geo, rows, shape) {
  * @param {import('../../ports/index.js').Source} source
  * @param {object[]} rows
  * @param {import('../dataset.js').Column[]} geoCols  geometry columns
- * @param {any} previous  the layer before more rows were loaded: its projection is reused
+ * @param {any} previous  the layer before more rows were loaded (its projection and CRS choice are kept),
+ *                        or { projection, override } for a CRS just picked by hand
  * @param {any} shape
+ * @param {import('../crs.js').CrsInfo|null} [override]  a CRS set by hand (usecases/crs.js); wins over the file's
  */
-export async function describeGeo(projection, source, rows, geoCols, previous, shape) {
+export async function describeGeo(projection, source, rows, geoCols, previous, shape, override = previous?.override ?? null) {
   if (!geoCols.length) return null
   const primary = source.meta?.geoMeta?.primary_column
   const column = geoCols.find(c => c.name === primary) ?? geoCols[0]
-  const crs = resolveCrs(column, { geoMeta: source.meta?.geoMeta, kv: source.meta?.kv })
+  const fileCrs = resolveCrs(column, { geoMeta: source.meta?.geoMeta, kv: source.meta?.kv })
+  const crs = override ?? fileCrs
   let proj = previous?.projection ?? await projection.make(crs)
   /** @type {any} */
-  const geo = { column: column.name, crs, projection: proj, features: [], bboxes: [], extent: null, note: null, local: false }
+  const geo = { column: column.name, crs, fileCrs, override, projection: proj, features: [], bboxes: [], extent: null, note: null, local: false }
   const why = crs.unknown
     ? `The file does not say which coordinate system it uses (${crs.label}).`
     : `Could not resolve ${crs.label} (offline, or not a known EPSG code).`
@@ -71,7 +74,9 @@ export async function describeGeo(projection, source, rows, geoCols, previous, s
   geo.allFeatures = geo.features
   geo.rowCount = rows.length
   if (!geo.local && geo.extent && !isLonLatBbox(geo.extent)) {
-    geo.note = `Coordinates are outside lon/lat range after using ${crs.label}. The file's CRS is probably wrong.`
+    geo.note = override
+      ? `Coordinates are outside lon/lat range after using ${crs.label}. This is probably not the right coordinate system.`
+      : `Coordinates are outside lon/lat range after using ${crs.label}. The file's CRS is probably wrong.`
   }
   return regroupGeo(geo, rows, shape)
 }

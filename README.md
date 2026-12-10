@@ -1,6 +1,6 @@
 # 🔥 BurnParquet
 
-**Look inside Parquet, GeoParquet, CSV, JSON and shapefiles in your browser, with a map.**
+**Look inside Parquet, GeoParquet, CSV, JSON, shapefiles and GeoPackages in your browser, with a map.**
 
 BurnParquet is for people who work with technical data (mining logs, water sensor telemetry, survey layers) and want a quick look inside a file without opening a notebook, a GIS or an IDE. Everything runs in the browser tab: **files are never uploaded**. A file opened from a web address is fetched directly from its server.
 
@@ -22,12 +22,14 @@ BurnParquet is for people who work with technical data (mining logs, water senso
   * **Colour by** any numeric column, and click a feature to see its row. For sensors and other items, colour by their latest value or by their trend over the last week.
   * **What is inside a bbox:** the number of items (or rows) inside and the mean and range of each measure.
   * **No coordinate system?** A shapefile without its `.prj` (or a file whose CRS is unknown) is still drawn, in its own coordinates on a blank map, so you can see what is inside.
+  * **Repair the coordinate system.** The **CRS** button (or **Set coordinate system** on the map note) takes an EPSG code, a UTM zone like `UTM 19S`, a proj4 string, WKT or PROJJSON, and places the file on Earth, or fixes one whose CRS is wrong. It is remembered for that file; **Use the file's** goes back.
   * **Paste WKT or WKB.** Paste one or several WKT, EWKT or hex WKB shapes into the bar under the map toolbar and press **Add to map**. They are drawn on top, in lon/lat or the file's CRS (an EWKT/EWKB `SRID` decides), and stay while the app is open.
 * **Table.** Sortable, paged, linked to the map and charts: selecting a row highlights it everywhere. Item chips keep only the items you pick.
 * **Charts.** Line charts of numeric columns over time, one line per item, with gaps shaded and unusual readings ringed. Long series are thinned with LTTB, which keeps peaks and dips.
 * **Overview.** The key facts first (rows, columns by role, items, time span, where), a card per measure with its histogram; every column and the file details are folded below.
 * **CSV** is read as a stream, so large files don't need a second copy in memory.
 * **Shapefiles.** Open a `.shp` (with its `.dbf`, `.prj` and `.cpg` next to it, so open or drop them together) or a zipped shapefile, for a quick look on the map.
+* **GeoPackages.** Open a `.gpkg` for a quick look: its first feature layer, with the coordinate system from the file; the other layers are listed in the overview.
 * **NDJSON / JSON Lines** (`.ndjson`, `.jsonl`, `.geojsonl`), including one GeoJSON feature per line.
 * **Long-format pivot.** Tables shaped `time | variable | value` become one column per variable automatically.
 * **Desktop icon, works offline.** One double-click opens it in its own window. Nothing to install but the browser you already have.

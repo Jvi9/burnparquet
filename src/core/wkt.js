@@ -139,7 +139,16 @@ export function parseWkbHex(text) {
   if (typeof text !== 'string' || text.length < 10 || text.length % 2 || !/^0[01][0-9a-fA-F]+$/.test(text)) return null
   const bytes = new Uint8Array(text.length / 2)
   for (let k = 0; k < bytes.length; k++) bytes[k] = parseInt(text.substr(k * 2, 2), 16)
-  const dv = new DataView(bytes.buffer)
+  return parseWkb(bytes)
+}
+
+/**
+ * WKB or EWKB bytes (ISO or extended Z/M flags) → { geometry, srid }, or null. M values are dropped.
+ * @param {Uint8Array} bytes
+ */
+export function parseWkb(bytes) {
+  if (!bytes || bytes.length < 5) return null
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let o = 0
   let srid = null
   const read = () => {

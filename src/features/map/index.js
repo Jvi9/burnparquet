@@ -9,9 +9,11 @@
 //           before the chosen time, with the track behind moving items; play, or back to "Latest".
 //           A paste bar draws WKT / EWKT / hex WKB shapes on top (lon/lat or the file's CRS); they stay
 //           while the app is open, across files and basemaps, and are never saved.
-// Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON).
-// Listens:  dataset, rows, view, bbox, shape, selection, theme.
-// Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn).
+//           The CRS card repairs a file whose coordinate system is missing or wrong: an EPSG code, UTM
+//           zone, proj4 string or WKT, remembered per file (core/usecases/crs.js).
+// Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON, shapefile, GeoPackage).
+// Listens:  dataset, rows, view, bbox, shape, selection, theme, geo.
+// Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn), app.setCrs(text).
 // MapLibre is heavy, so map-view.js is imported only the first time the map is shown.
 import './map.css'
 import { mapCoordinates, geometrySummary } from '../../core/geo.js'
@@ -22,6 +24,7 @@ import { buildReplay } from '../../core/replay.js'
 import { escapeHtml, formatCount, formatDate, formatNumber } from '../../core/format.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
 import { icon } from '../../ui/icons.js'
+import { toast } from '../../ui/toast.js'
 
 const TEMPLATE = `
   <div class="map-wrap">
@@ -39,6 +42,29 @@ const TEMPLATE = `
             <select id="gotoBboxCrs"></select>
             <button type="submit" class="primary">Go</button>
           </div>
+        </form>
+      </span>
+      <span class="goto-wrap">
+        <button id="crsToggle" title="Coordinate system: set one when the file has none, or it is wrong">${icon('globe')}<span class="label">CRS</span></button>
+        <form id="crsForm" class="map-card goto crs" hidden>
+          <h4>Coordinate system</h4>
+          <div id="crsNow" class="crs-now"></div>
+          <label>EPSG code, UTM zone, proj4 string or WKT
+            <textarea id="crsInput" rows="2" spellcheck="false" placeholder="EPSG:32719 · UTM 19S · +proj=utm +zone=19 +south … · PROJCS[…]"></textarea>
+          </label>
+          <div class="crs-picks">
+            <button type="button" data-crs="EPSG:4326" title="Longitude / latitude in degrees">WGS 84 lon/lat</button>
+            <button type="button" data-crs="EPSG:3857" title="Web Mercator metres (web maps)">Web Mercator</button>
+            <span class="crs-utm">UTM <input id="crsUtmZone" type="number" min="1" max="60" placeholder="zone" aria-label="UTM zone">
+              <select id="crsUtmHemi" aria-label="Hemisphere"><option value="N">N</option><option value="S">S</option></select>
+              <button type="button" id="crsUtmUse">Use</button></span>
+          </div>
+          <div id="crsError" class="crs-error" hidden></div>
+          <div class="row">
+            <button type="submit" class="primary">Apply</button>
+            <button type="button" id="crsReset" hidden>Use the file's</button>
+          </div>
+          <p class="muted small">Remembered for this file. Only the EPSG code is ever sent (to epsg.io) when it is not built in.</p>
         </form>
       </span>
       <label>Colour by <select id="colorBySelect"></select></label>
@@ -227,6 +253,40 @@ export function createMapPanel() {
     sel.hidden = options.length === 1
   }
 
+  // ---- coordinate system card (core/usecases/crs.js) ----
+  function renderCrs(state) {
+    const g = state.geo
+    if (!g) return
+    const from = g.override ? 'set by you' : g.crs.unknown ? 'the file does not say' : 'from the file'
+    const now = g.override && !g.fileCrs.unknown ? ` · the file says ${g.fileCrs.label}` : ''
+    $('crsNow').innerHTML = `Now: <b>${escapeHtml(g.local ? 'none (file coordinates)' : g.crs.label)}</b> <span class="muted">(${escapeHtml(from)}${escapeHtml(now)})</span>`
+    $('crsReset').hidden = !g.override
+    if (document.activeElement !== $('crsInput')) $('crsInput').value = g.override?.text ?? ''
+    $('crsToggle').classList.toggle('attention', !!(g.local || g.note) && !g.override)
+  }
+
+  function openCrs() {
+    $('mapNote').hidden = true // it sits over the card; the card says the same
+    $('crsForm').hidden = false
+    $('crsError').hidden = true
+    $('crsInput').focus()
+  }
+
+  async function applyCrs(text) {
+    const err = $('crsError')
+    err.hidden = true
+    const buttons = [...$('crsForm').querySelectorAll('button')]
+    buttons.forEach(b => { b.disabled = true })
+    try {
+      const res = await ctx.app.setCrs(text)
+      if (res?.message) { err.textContent = res.message; err.hidden = false; return }
+      $('crsForm').hidden = true
+      toast(text ? 'Coordinate system set' : "Back to the file's coordinate system")
+    } finally {
+      buttons.forEach(b => { b.disabled = false })
+    }
+  }
+
   function getView() {
     viewPromise ??= import('./map-view.js').then(({ createMapView }) => createMapView(root, {
       onSelect: rid => ctx.app.select(rid, 'map'),
@@ -252,6 +312,21 @@ export function createMapPanel() {
       $('replaySlider').oninput = e => { pause(); stop = Number(e.target.value); applyStop() }
       $('replayPlay').onclick = () => (timer ? pause() : play())
       $('replayLatest').onclick = () => { pause(); stop = null; applyStop() }
+      $('crsToggle').onclick = () => ($('crsForm').hidden ? openCrs() : ($('crsForm').hidden = true))
+      $('crsForm').onsubmit = e => { e.preventDefault(); applyCrs($('crsInput').value) }
+      $('crsInput').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); applyCrs($('crsInput').value) } }
+      $('crsForm').querySelector('.crs-picks').onclick = e => {
+        const b = e.target.closest('button[data-crs]')
+        if (b) { $('crsInput').value = b.dataset.crs; applyCrs(b.dataset.crs) }
+      }
+      $('crsUtmUse').onclick = () => {
+        const zone = Number($('crsUtmZone').value)
+        if (!Number.isInteger(zone) || zone < 1 || zone > 60) { $('crsError').textContent = 'UTM zones go from 1 to 60.'; $('crsError').hidden = false; return }
+        const text = `UTM ${zone}${$('crsUtmHemi').value}`
+        $('crsInput').value = text
+        applyCrs(text)
+      }
+      $('crsReset').onclick = () => applyCrs(null)
     },
     async show() {
       const mv = await getView()
@@ -259,25 +334,28 @@ export function createMapPanel() {
     },
     async update(state, changes) {
       current = state
-      if (['selection', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) renderFeature(state)
+      if (['selection', 'dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) renderFeature(state)
+      if (changes.has('dataset') || changes.has('geo')) renderCrs(state)
+      if (changes.has('dataset')) $('crsForm').hidden = true
       const mv = await getView()
       if (changes.has('dataset')) { pause(); stop = null }
-      if (changes.has('dataset') || changes.has('rows') || changes.has('shape')) {
-        mv.setLayer(layerFrom(state), { fit: changes.has('dataset') })
-        mv.note(state.geo?.note)
+      if (['dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) {
+        mv.setLayer(layerFrom(state), { fit: changes.has('dataset') || changes.has('geo') })
+        const g = state.geo
+        mv.note(g?.note, g && (g.local || g.note) ? { label: g.override ? 'Change coordinate system' : 'Set coordinate system', run: openCrs } : null)
       }
-      if (['dataset', 'rows', 'view', 'shape'].some(c => changes.has(c))) {
+      if (['dataset', 'rows', 'view', 'shape', 'geo'].some(c => changes.has(c))) {
         rebuildReplay(state)
         await applyStop()
       }
       if (changes.has('bbox') && !state.bbox && mv.bbox) mv.clearBbox()
-      if (['bbox', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) {
+      if (['bbox', 'dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) {
         const box = $('bboxSummary')
         box.innerHTML = state.bbox ? bboxSummaryHtml(state) : ''
         box.hidden = !box.innerHTML
       }
-      if (['dataset', 'rows', 'view', 'bbox', 'shape'].some(c => changes.has(c))) mv.setVisible(state.bboxFilter ? new Set(state.view) : null)
-      if (state.selection && ['selection', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) {
+      if (['dataset', 'rows', 'view', 'bbox', 'shape', 'geo'].some(c => changes.has(c))) mv.setVisible(state.bboxFilter ? new Set(state.view) : null)
+      if (state.selection && ['selection', 'dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) {
         mv.select(state.selection.rid, { fly: changes.has('selection') && state.selection.from !== 'map' })
       }
       if (changes.has('theme')) mv.refreshTheme()

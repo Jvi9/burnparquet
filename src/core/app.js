@@ -4,11 +4,13 @@
 //   view.js    select(rid, from), sortBy(col), setBbox(bbox, filterOn), setFilter(text), setItemFilter(keys),
 //              setFlagFilter(on)
 //   items.js   setItemCol(col), and the whole-file item check
+//   crs.js     setCrs(text): repair a missing or wrong CRS, remembered per file
 //   geo-layer.js  the map layer derived from the rows (no use case of its own)
 import { createStore } from './store.js'
 import { openUseCases } from './usecases/open.js'
 import { viewUseCases } from './usecases/view.js'
 import { itemUseCases } from './usecases/items.js'
+import { crsUseCases } from './usecases/crs.js'
 
 export const PAGE_ROWS = 10_000
 export { FULL_CHECK_ROWS } from './usecases/items.js'
@@ -23,7 +25,7 @@ export function initialState() {
     rows: [], columns: [], numericColumns: [], timeCol: null,
     roles: { coordinates: [], rowIds: [] }, // numeric columns that are not measures (core/dataset.js columnRoles)
     shape: null, // { kind, itemCol, labelCol, items, fileItems, … } see core/shape.js
-    geo: null, // { column, crs, projection, features, allFeatures, bboxes, extent, note, rowCount }; projected files keep their geometry only here (core/geo.js slimGeometry)
+    geo: null, // { column, crs, fileCrs, override, projection, features, allFeatures, bboxes, extent, note, rowCount }; projected files keep their geometry only here (core/geo.js slimGeometry)
     quality: null, // { checks, time, anomalies } see core/quality.js; follows rows and items
     view: [], sort: null, selection: null, bbox: null, bboxFilter: false,
     filter: null, // { text, test } from setFilter (core/filter.js)
@@ -56,5 +58,6 @@ export function createApp({ readers, projection, prefs = null, pageRows = PAGE_R
     ...openUseCases(ctx),
     ...viewUseCases(ctx),
     ...itemUseCases(ctx),
+    ...crsUseCases(ctx),
   }
 }
