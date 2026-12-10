@@ -9,6 +9,7 @@
 // first page, then again over the whole file reading only the candidate columns (Parquet is
 // columnar, so that is fast), so item counts cover every row, not just the loaded ones.
 import { isDate } from './format.js'
+import { isCoordinateName } from './dataset.js'
 
 const ID_NAME = /(^|[_\s.-])(id|uid|uuid|key|code|name|label|sensor|station|well|site|device|item|asset|gauge|serial|imei|mac|tag|pozo|estacion|nombre|codigo)s?($|[_\s.-])|id$/i
 const LABEL_NAME = /name|label|nombre|title/i
@@ -26,10 +27,15 @@ export function itemKey(v) {
 
 const timeKey = v => (isDate(v) ? v.getTime() : v)
 
-/** Columns that could name items: text, integers or point geometries; not floats, dates or nested values. */
+/**
+ * Columns that could name items: text, integers or point geometries; not floats, dates or nested values.
+ * Coordinate columns (lat, lon, latitude, longitude, x, y, easting…) never do: they give every point
+ * its own value, so grouping by them would just regroup the rows (a point geometry can, see below).
+ */
 export function itemCandidates(rows, columns) {
   const out = []
   for (const c of columns) {
+    if (!c.isGeo && isCoordinateName(c.name)) continue
     const sample = rows.find(r => r[c.name] !== null && r[c.name] !== undefined)?.[c.name]
     if (sample === undefined) continue
     if (c.isGeo) { if (sample?.type === 'Point') out.push(c.name); continue }
@@ -81,7 +87,7 @@ export function scoreCandidates(rows, columns, timeCol) {
 
 /** A text column that maps 1:1 to the item column, to show as the item's label (e.g. name for sensor_id). */
 export function findLabelColumn(rows, columns, itemCol) {
-  const options = columns.filter(c => c.name !== itemCol && !c.isGeo && rows.some(r => typeof r[c.name] === 'string'))
+  const options = columns.filter(c => c.name !== itemCol && !c.isGeo && !isCoordinateName(c.name) && rows.some(r => typeof r[c.name] === 'string'))
   options.sort((a, b) => LABEL_NAME.test(b.name) - LABEL_NAME.test(a.name))
   for (const c of options) {
     const map = new Map()

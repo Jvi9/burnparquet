@@ -79,13 +79,20 @@ function factList({ file, source, columns, rows, rawRows, long, geo }) {
   return items
 }
 
-function statCards({ columns, rows, view }) {
+function statCards({ columns, rows, view, roles }) {
   let html = ''
+  const coords = new Set(roles?.coordinates ?? [])
+  const ids = new Set(roles?.rowIds ?? [])
   for (const c of columns) {
     if (c.isGeo) continue
     const s = columnStats(rows, view, c)
     let body
-    if (s.numeric) {
+    // Coordinates and row ids: a range or a count, never a mean.
+    if (s.numeric && coords.has(c.name)) {
+      body = `<div class="stat-value small">coordinate</div><div class="stat-range">${formatNumber(s.min, 6)} → ${formatNumber(s.max, 6)}</div>`
+    } else if (s.numeric && ids.has(c.name)) {
+      body = `<div class="stat-value small">row id · unique</div><div class="stat-range">${formatNumber(s.min, 0)} → ${formatNumber(s.max, 0)}</div>`
+    } else if (s.numeric) {
       body = `<div class="stat-value">μ ${formatNumber(s.mean)}</div><div class="stat-range">min ${formatNumber(s.min)} · max ${formatNumber(s.max)}</div>`
     } else if (s.dateRange) {
       body = `<div class="stat-value small">${escapeHtml(formatDate(s.dateRange[0]))}</div><div class="stat-range">to ${escapeHtml(formatDate(s.dateRange[1]))}</div>`
@@ -104,13 +111,15 @@ function schemaTable(columns) {
   return `<table><thead><tr><th>Column</th><th>Type</th><th>Physical</th><th>Nullable</th><th>Compression</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
 }
 
-function itemsSection({ shape, columns, rows, numericColumns, source }) {
+function itemsSection({ shape, columns, rows, numericColumns, source, roles }) {
   if (!shape) return ''
   const candidates = new Set(shape.candidates.map(c => c.col))
   const auto = !shape.forced ? `Automatic (${shape.itemCol ?? 'none found'})` : 'Automatic'
   const options = [['*auto*', auto], ['', 'None (no items)']]
+  const notItems = new Set([...(roles?.coordinates ?? []), ...(roles?.rowIds ?? [])])
   for (const c of columns) {
     if (c.isGeo && !candidates.has(c.name)) continue
+    if (notItems.has(c.name) && c.name !== shape.itemCol) continue
     if (candidates.has(c.name) || /string|utf8|text|int/i.test(c.type) || c.name === shape.itemCol) options.push([c.name, c.name])
   }
   const current = shape.forced ? (shape.itemCol ?? '') : '*auto*'

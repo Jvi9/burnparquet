@@ -53,11 +53,56 @@ export function inferColumns(rows) {
   })
 }
 
-/** Columns with at least one finite number (geometry excluded). */
-export function numericColumnNames(rows, columns) {
-  return columns
+// ---- column roles ---------------------------------------------------------------
+// Coordinates and row ids are numbers but not measurements: averaging latitudes or charting a row id
+// means nothing, and every row has its own value, so they never name items either.
+
+/** Words that make a column a coordinate wherever they appear in its name (gps_lat, latitude_wgs84, decimalLongitude). */
+const COORD_WORDS = new Set(['lat', 'lats', 'latitude', 'latitud', 'latitudes', 'lon', 'lng', 'lons', 'longitude', 'longitud', 'longitudes', 'easting', 'northing', 'eastings', 'northings'])
+/** Names that are coordinates only as a whole (x, utm_x, coord_y…): "long" or "x" alone in a longer name mean other things. */
+const COORD_NAMES = /^(long|x|y|z|xcoord|ycoord|coordx|coordy|xcoordinate|ycoordinate|utmx|utmy|utme|utmn|utmeast|utmnorth|posx|posy|pointx|pointy|este|norte|coordenadax|coordenaday)$/
+const ID_WORDS = new Set(['id', 'fid', 'gid', 'oid', 'objectid', 'uid', 'uuid', 'guid', 'pk', 'index', 'idx', 'rowid', 'row', 'unnamed'])
+
+const words = name => name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/** True when the name says latitude/longitude/easting/northing or x/y, in any of the usual spellings. */
+export function isCoordinateName(name) {
+  const w = words(name ?? '')
+  if (!w.length) return false
+  if (w.some(t => COORD_WORDS.has(t))) return true
+  return COORD_NAMES.test(w.join(''))
+}
+
+/**
+ * Roles of the numeric columns: coordinates (by name), row ids (an id-like name and a different value on
+ * every row) and measures (the rest: what charts, item means and "colour by" use).
+ * @returns {{ numeric: string[], measures: string[], coordinates: string[], rowIds: string[] }}
+ */
+export function columnRoles(rows, columns) {
+  const numeric = columns
     .filter(c => !c.isGeo && rows.some(r => typeof r[c.name] === 'number' && Number.isFinite(r[c.name])))
     .map(c => c.name)
+  const coordinates = numeric.filter(isCoordinateName)
+  const rowIds = numeric.filter(n => !coordinates.includes(n) && isRowId(rows, n))
+  const measures = numeric.filter(n => !coordinates.includes(n) && !rowIds.includes(n))
+  return { numeric, measures, coordinates, rowIds }
+}
+
+function isRowId(rows, name) {
+  if (!words(name).some(t => ID_WORDS.has(t))) return false
+  const seen = new Set()
+  for (const r of rows) {
+    const v = r[name]
+    if (v === null || v === undefined) continue
+    if (seen.has(v)) return false
+    seen.add(v)
+  }
+  return seen.size >= 2
+}
+
+/** Measure columns: numeric, and neither coordinates nor row ids. */
+export function numericColumnNames(rows, columns) {
+  return columnRoles(rows, columns).measures
 }
 
 /** The column to use as time: Date values first, then time-like names whose text parses as a date. */

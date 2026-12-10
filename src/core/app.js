@@ -6,7 +6,7 @@
 //   setBbox(bbox, filterOn) set or clear the bbox and the "only rows inside" filter
 //   setItemCol(col)         group items by this column ('' = no items, null = automatic); remembered per file
 import { createStore } from './store.js'
-import { inferColumns, numericColumnNames, findTimeColumn } from './dataset.js'
+import { inferColumns, columnRoles, findTimeColumn } from './dataset.js'
 import { detectLongFormat, pivotLongToWide } from './pivot.js'
 import { resolveCrs } from './crs.js'
 import { buildFeatures, isLonLatBbox } from './geo.js'
@@ -25,6 +25,7 @@ export function initialState() {
     document: null, // { kind, data } for files that are not tables
     rawRows: null, long: null, // long format: raw rows and { keys, variables }
     rows: [], columns: [], numericColumns: [], timeCol: null,
+    roles: { coordinates: [], rowIds: [] }, // numeric columns that are not measures (core/dataset.js columnRoles)
     shape: null, // { kind, itemCol, labelCol, items, fileItems, … } see core/shape.js
     geo: null, // { column, crs, projection, features, bboxes, extent, note }
     view: [], sort: null, selection: null, bbox: null, bboxFilter: false,
@@ -84,7 +85,9 @@ export function createApp({ readers, projection, prefs = null, pageRows = PAGE_R
     } else {
       out = { rawRows: null, long: null, rows, columns: source.columns }
     }
-    out.numericColumns = numericColumnNames(out.rows, out.columns)
+    const roles = columnRoles(out.rows, out.columns)
+    out.numericColumns = roles.measures // what charts, item means and "colour by" use
+    out.roles = { coordinates: roles.coordinates, rowIds: roles.rowIds }
     out.timeCol = findTimeColumn(out.rows, out.columns)
     out.shape = withFile(detectShape(out.rows, out.columns, { timeCol: out.timeCol, force }), fileItems, source, out.rows)
     out.geo = await describeGeo(source, out.rows, geoCols, previousGeo, out.shape)
