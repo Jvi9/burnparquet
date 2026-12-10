@@ -1,0 +1,14 @@
+{
+  "station": "Punta Negra 3",
+  "elevation_m": 2950,
+  "sensors": [
+    "level_m",
+    "temp_c",
+    "turbidity_ntu"
+  ],
+  "owner": {
+    "name": "Demo",
+    "contact": null
+  },
+  "active": true
+}

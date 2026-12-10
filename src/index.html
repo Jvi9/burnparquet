@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BurnParquet · Parquet & GeoParquet explorer</title>
+  <meta name="description" content="Open Parquet, GeoParquet and JSON files in your browser. Nothing is uploaded.">
+  <meta name="theme-color" content="#303f9f">
+  <script>document.documentElement.dataset.theme = (() => { try { return localStorage.getItem('bp.theme') } catch { return null } })() || 'cosmic'</script>
+  <link rel="icon" href="__ICON__">
+  <!--HEAD-->
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand">
+    <span class="logo">🔥</span>
+    <div><strong>BurnParquet</strong><small>Parquet · GeoParquet · JSON</small></div>
+  </div>
+
+  <div class="open-buttons">
+    <button id="pickFolder" class="primary">Open folder</button>
+    <button id="pickFiles">Open files</button>
+    <input type="file" id="fileInput" multiple accept=".parquet,.geoparquet,.pq,.json,.geojson,.txt" hidden>
+  </div>
+  <p class="hint">or drop files or folders anywhere.</p>
+  <p id="folderHint" class="hint" hidden>This browser cannot open folders with a button; drop the folder instead.</p>
+
+  <div id="sidebarFiles" hidden>
+    <div id="folderName" class="section-label"></div>
+    <input type="search" id="fileSearch" placeholder="Filter files…" hidden>
+    <nav id="fileTree"></nav>
+  </div>
+
+  <footer class="sidebar-footer">
+    <button class="try-samples link" hidden>Try the sample data</button>
+    <button id="installApp" class="link" hidden>⬇ Install as an app</button>
+    <a id="offlineCopy" class="link" href="burnparquet.html" download hidden>⬇ Download single-file copy</a>
+    <label class="theme-pick">Theme <select id="themeSelect"></select></label>
+    <span class="muted">Files never leave this computer · v__VERSION__</span>
+  </footer>
+</aside>
+
+<main>
+  <section id="welcome">
+    <h1>🔥 BurnParquet</h1>
+    <p>Look inside Parquet, GeoParquet and JSON files without a notebook or a GIS.
+      Everything runs in this browser tab, so your files are never uploaded.</p>
+    <ul>
+      <li><b>Open a folder</b> or <b>drop files</b> to browse them.</li>
+      <li><b>GeoParquet</b> and GeoJSON are drawn on a map, reprojected from their own CRS.</li>
+      <li>Draw a <b>bbox</b> to read its coordinates and filter the rows inside it.</li>
+      <li>Long tables (<code>time | variable | value</code>) are pivoted to columns automatically.</li>
+    </ul>
+    <button class="try-samples primary" hidden>Try the sample data</button>
+  </section>
+
+  <section id="message" hidden></section>
+
+  <section id="viewer" hidden>
+    <header class="viewer-header">
+      <div class="title-row">
+        <h2 id="fileTitle"></h2>
+        <button id="loadMore" hidden></button>
+      </div>
+      <div class="badge-row">
+        <span id="fileBadges"></span>
+        <span id="filterChip" class="chip-filter" hidden><span id="filterChipText"></span><button id="clearFilter" title="Remove the bbox filter">✕</button></span>
+      </div>
+      <nav class="tabs">
+        <button data-tab="map" id="tab-map">Map</button>
+        <button data-tab="table">Table</button>
+        <button data-tab="charts" id="tab-charts">Charts</button>
+        <button data-tab="overview">Overview</button>
+      </nav>
+    </header>
+
+    <div class="viewer-body">
+      <div class="panels">
+        <section class="panel" id="panel-map" hidden>
+          <div class="map-wrap">
+            <div id="map"></div>
+            <div class="map-toolbar">
+              <button id="fitData" title="Zoom to the data">⤢ Fit to data</button>
+              <button id="drawBbox" title="Drag a rectangle on the map">▭ Draw bbox</button>
+              <span class="goto-wrap">
+                <button id="gotoBboxToggle" title="Type a bbox to zoom to">⌖ Go to bbox</button>
+                <form id="gotoBboxForm" class="map-card goto" hidden>
+                  <label>minx, miny, maxx, maxy
+                    <input id="gotoBboxInput" placeholder="-70.5, -24.2, -68.1, -22.0" autocomplete="off">
+                  </label>
+                  <div class="row">
+                    <select id="gotoBboxCrs"></select>
+                    <button type="submit" class="primary">Go</button>
+                  </div>
+                </form>
+              </span>
+              <label>Colour by <select id="colorBySelect"></select></label>
+              <label>Basemap <select id="basemapSelect"></select></label>
+            </div>
+            <div id="bboxPanel" class="map-card bbox" hidden>
+              <h4>Bounding box</h4>
+              <div class="bbox-row"><span class="label">WGS84</span><code id="bboxWgs84"></code><button id="bboxCopyWgs" title="Copy">⧉</button></div>
+              <div class="bbox-row" id="bboxNativeRow" hidden><span class="label"></span><code id="bboxNative"></code><button id="bboxCopyNative" title="Copy">⧉</button></div>
+              <label class="check"><input type="checkbox" id="bboxFilter"> Only show rows inside</label>
+              <div class="row">
+                <button id="bboxCopyWkt">Copy WKT</button>
+                <button id="bboxZoom">Zoom</button>
+                <button id="bboxClear">Clear</button>
+              </div>
+            </div>
+            <div id="mapLegend" class="map-card legend" hidden></div>
+            <div id="mapNote" class="map-note" hidden></div>
+            <div id="cursorCoords" class="coords" title="Click to copy lon, lat">Move the cursor over the map</div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-table" hidden>
+          <div id="tableContainer" class="table-scroll"></div>
+          <div id="tablePager" class="pager"></div>
+        </section>
+
+        <section class="panel" id="panel-charts" hidden>
+          <div id="chartPicker" class="chips"></div>
+          <p id="chartNote" class="muted small"></p>
+          <div id="graphs"></div>
+        </section>
+
+        <section class="panel" id="panel-overview" hidden>
+          <dl id="fileFacts" class="facts"></dl>
+          <h3>Columns</h3>
+          <div id="statsGrid"></div>
+          <h3>Schema</h3>
+          <div id="schemaTable" class="table-scroll"></div>
+        </section>
+      </div>
+
+      <aside id="recordPanel" hidden>
+        <header>
+          <h3 id="recordTitle">Record</h3>
+          <div>
+            <button id="copyJson">Copy JSON</button>
+            <button id="closeRecord" title="Close">✕</button>
+          </div>
+        </header>
+        <pre id="jsonViewer"></pre>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<div id="dropOverlay" hidden><div>Drop files or a folder to open them</div></div>
+<div id="toast" hidden></div>
+<!--BODY-->
+</body>
+</html>

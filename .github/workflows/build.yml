@@ -1,0 +1,29 @@
+# Tests and builds BurnParquet on every push and pull request. The single-file app
+# (burnparquet.html) is attached to each run as a downloadable artifact. Nothing is deployed.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: burnparquet-single-file
+          path: dist/burnparquet.html

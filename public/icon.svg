@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#16181d"/>
+  <g transform="translate(96 104)">
+    <rect x="0" y="0" width="320" height="304" rx="28" fill="#23262d"/>
+    <rect x="0" y="0" width="320" height="64" rx="28" fill="#2f333b"/>
+    <rect x="0" y="36" width="320" height="28" fill="#2f333b"/>
+    <g fill="#3a3f49">
+      <rect x="24" y="92" width="80" height="36" rx="8"/><rect x="120" y="92" width="80" height="36" rx="8"/><rect x="216" y="92" width="80" height="36" rx="8"/>
+      <rect x="24" y="148" width="80" height="36" rx="8"/><rect x="120" y="148" width="80" height="36" rx="8"/><rect x="216" y="148" width="80" height="36" rx="8"/>
+      <rect x="24" y="204" width="80" height="36" rx="8"/><rect x="120" y="204" width="80" height="36" rx="8"/><rect x="216" y="204" width="80" height="36" rx="8"/>
+    </g>
+  </g>
+  <path d="M300 430c-70 0-118-44-118-106 0-52 34-82 54-120 8 28 22 44 40 52-4-48 18-94 62-122-6 46 10 74 34 104 22 28 46 56 46 96 0 56-50 96-118 96z" fill="#ff5a1f"/>
+  <path d="M302 430c-36 0-60-22-60-54 0-28 18-44 30-66 6 18 16 28 30 32 0-26 10-48 30-62-2 26 8 42 20 58 12 16 22 30 22 48 0 26-30 44-72 44z" fill="#ffc15e"/>
+</svg>
