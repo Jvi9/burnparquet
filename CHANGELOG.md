@@ -2,8 +2,15 @@
 
 Written by `scripts/changelog.mjs` from the git history on each `npm version`.
 
+## 0.6.0 · 2026-12-10
+
+- **GeoPackage peek; repair a missing or wrong CRS from the map**
+  - .gpkg reader: first feature layer through a small read-only SQLite page reader, CRS from gpkg_spatial_ref_sys, other layers listed; sample parcels_utm19s.gpkg
+  - CRS card on the map (EPSG code, UTM zone, proj4, WKT, PROJJSON), remembered per file; setCrs use case and a 'geo' store change
+
 ## 0.5.0 · 2026-12-10
 
+- **BurnParquet v0.5.0**
 - **Columnar rows, map time slider, lighter install**
   - rows are stored by column (core/columns.js): numbers and dates in
     Float64Array, repeated text as dictionary codes, booleans as bytes;
