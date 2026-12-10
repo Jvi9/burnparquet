@@ -1,7 +1,7 @@
 // The map layer derived from the rows: reprojected features, per-row bboxes, and (for files with items)
 // one feature per item at its latest row. Pure, given a projection from the ProjectionPort.
 import { resolveCrs } from '../crs.js'
-import { buildFeatures, isLonLatBbox, slimGeometry, unionBbox } from '../geo.js'
+import { buildFeatures, geometryBbox, isLonLatBbox, localFrame, slimGeometry, unionBbox } from '../geo.js'
 
 /**
  * Items over time show one feature per item, at its latest row. Groups without time (only by hand,
@@ -40,13 +40,22 @@ export async function describeGeo(projection, source, rows, geoCols, previous, s
   const primary = source.meta?.geoMeta?.primary_column
   const column = geoCols.find(c => c.name === primary) ?? geoCols[0]
   const crs = resolveCrs(column, { geoMeta: source.meta?.geoMeta, kv: source.meta?.kv })
-  const proj = previous ? previous.projection : await projection.make(crs)
-  const geo = { column: column.name, crs, projection: proj, features: [], bboxes: [], extent: null, note: null }
+  let proj = previous?.projection ?? await projection.make(crs)
+  /** @type {any} */
+  const geo = { column: column.name, crs, projection: proj, features: [], bboxes: [], extent: null, note: null, local: false }
+  const why = crs.unknown
+    ? `The file does not say which coordinate system it uses (${crs.label}).`
+    : `Could not resolve ${crs.label} (offline, or not a known EPSG code).`
   if (!proj) {
-    geo.note = crs.unknown
-      ? `The file does not say which coordinate system it uses (${crs.label}), so it cannot be placed on the map.`
-      : `Could not resolve ${crs.label} (offline, or not a known EPSG code), so the data cannot be placed on the map.`
-    return geo
+    // Not placeable on Earth: still draw it, in its own coordinates on a blank map.
+    let ext = null
+    for (const r of rows) ext = unionBbox(ext, geometryBbox(r[column.name]))
+    if (!ext) { geo.note = `${why} It cannot be placed on the map.`; return geo }
+    proj = geo.projection = localFrame(ext)
+  }
+  if (proj.local) {
+    geo.local = true
+    geo.note = `${why} Drawn in its own coordinates on a blank map: shapes and distances are right, but not where it is on Earth.`
   }
   // More rows of the same file: only the new rows are projected; earlier features are kept.
   const from = previous?.allFeatures && previous.column === column.name && previous.rowCount <= rows.length ? previous.rowCount : 0
@@ -61,7 +70,7 @@ export async function describeGeo(projection, source, rows, geoCols, previous, s
   slimGeometry(rows, column.name, fresh.features, proj)
   geo.allFeatures = geo.features
   geo.rowCount = rows.length
-  if (geo.extent && !isLonLatBbox(geo.extent)) {
+  if (!geo.local && geo.extent && !isLonLatBbox(geo.extent)) {
     geo.note = `Coordinates are outside lon/lat range after using ${crs.label}. The file's CRS is probably wrong.`
   }
   return regroupGeo(geo, rows, shape)

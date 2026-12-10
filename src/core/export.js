@@ -24,7 +24,7 @@ export function exportTable(state) {
   for (let i = 0; i < state.view.length; i++) rows[i] = state.rows[state.view[i]]
   const geoColumn = state.geo?.column ?? null
   let lonlat = null
-  if (geoColumn && state.geo.projection) {
+  if (geoColumn && state.geo.projection && !state.geo.local) { // a local frame is not lon/lat
     const byRid = new Map()
     for (const f of state.geo.allFeatures ?? state.geo.features) byRid.set(f.properties.rid, f.geometry)
     lonlat = new Array(rows.length)

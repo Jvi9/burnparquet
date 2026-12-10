@@ -20,10 +20,11 @@ BurnParquet is for people who work with technical data (mining logs, water senso
   * **Basemaps:** light, dark, streets, OpenStreetMap, topographic, satellite, a built-in **Simple world** (land and borders, works offline and is used automatically when the tiles cannot be reached), or none.
   * **Colour by** any numeric column, and click a feature to see its row. For sensors and other items, colour by their latest value or by their trend over the last week.
   * **What is inside a bbox:** the number of items (or rows) inside and the mean and range of each measure.
+  * **No coordinate system?** A shapefile without its `.prj` (or a file whose CRS is unknown) is still drawn, in its own coordinates on a blank map, so you can see what is inside.
   * **Paste WKT or WKB.** Paste one or several WKT, EWKT or hex WKB shapes into the bar under the map toolbar and press **Add to map**. They are drawn on top, in lon/lat or the file's CRS (an EWKT/EWKB `SRID` decides), and stay while the app is open.
 * **Table.** Sortable, paged, linked to the map and charts: selecting a row highlights it everywhere. Item chips keep only the items you pick.
 * **Charts.** Line charts of numeric columns over time, one line per item, with gaps shaded and unusual readings ringed. Long series are thinned with LTTB, which keeps peaks and dips.
-* **Overview.** The key facts first (rows, columns by role, items, time span, where), a card per measure; every column and the file details are folded below.
+* **Overview.** The key facts first (rows, columns by role, items, time span, where), a card per measure with its histogram; every column and the file details are folded below.
 * **CSV** is read as a stream, so large files don't need a second copy in memory.
 * **Shapefiles.** Open a `.shp` (with its `.dbf`, `.prj` and `.cpg` next to it, so open or drop them together) or a zipped shapefile, for a quick look on the map.
 * **NDJSON / JSON Lines** (`.ndjson`, `.jsonl`, `.geojsonl`), including one GeoJSON feature per line.

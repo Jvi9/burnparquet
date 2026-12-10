@@ -51,6 +51,9 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   /** The user's own pick, or null to follow the theme. */
   const pickedBasemap = () => (known(prefs.get('basemap')) ? prefs.get('basemap') : null)
   const themeBasemap = () => (known(cssVar('--basemap')) ? cssVar('--basemap') : DEFAULT_BASEMAP)
+  const usualBasemap = () => pickedBasemap() ?? (navigator.onLine === false ? OFFLINE_BASEMAP : themeBasemap())
+  /** Data in its own coordinates (unknown CRS, core/geo.js localFrame): a blank map, file coordinates only. */
+  const isLocal = () => !!layer?.projection?.local
   let basemapId = pickedBasemap() ?? (navigator.onLine === false ? OFFLINE_BASEMAP : themeBasemap())
 
   for (const b of BASEMAPS) ui.basemap.add(new Option(b.label, b.id, false, b.id === basemapId))
@@ -187,7 +190,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
 
   function refreshTheme() {
     // Follow the theme's basemap unless the user picked one.
-    if (!pickedBasemap() && navigator.onLine !== false && themeBasemap() !== basemapId) setBasemap(themeBasemap(), { remember: false })
+    if (!isLocal() && !pickedBasemap() && navigator.onLine !== false && themeBasemap() !== basemapId) setBasemap(themeBasemap(), { remember: false })
     if (!map?.getLayer('sel-fill')) return
     refreshColors()
     map.setPaintProperty('sel-fill', 'fill-color', selectColor())
@@ -222,11 +225,12 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     ui.bboxPanel.hidden = !bbox
     if (!bbox) return
     ui.bboxWgs.textContent = fmtBbox(bbox, 6)
+    ui.bboxWgs.parentElement.hidden = isLocal()
     const nb = nativeBbox()
     ui.bboxNativeRow.hidden = !nb
     if (nb) {
       ui.bboxNative.textContent = fmtBbox(nb, 2)
-      ui.bboxNativeRow.querySelector('.label').textContent = layer.crs.code ?? 'File CRS'
+      ui.bboxNativeRow.querySelector('.label').textContent = isLocal() ? 'File' : layer.crs.code ?? 'File CRS'
     }
   }
 
@@ -248,14 +252,21 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   function onMouseMove(e) {
     const { lng, lat } = e.lngLat
     let text = `${lng.toFixed(6)}, ${lat.toFixed(6)}  (lon, lat)`
-    if (layer && !layer.projection.identity) {
+    if (isLocal()) {
+      const [x, y] = layer.projection.inverse([lng, lat])
+      text = `${x.toFixed(2)}, ${y.toFixed(2)}  (file coordinates)`
+      ui.coords.textContent = text
+      ui.coords.dataset.lonlat = `${x.toFixed(2)}, ${y.toFixed(2)}`
+    } else if (layer && !layer.projection.identity) {
       try {
         const [x, y] = layer.projection.inverse([lng, lat])
         text += `   ·   ${x.toFixed(2)}, ${y.toFixed(2)}  (${layer.crs.code ?? 'file CRS'})`
       } catch { /* outside projection domain */ }
     }
-    ui.coords.textContent = text
-    ui.coords.dataset.lonlat = `${lng.toFixed(6)}, ${lat.toFixed(6)}`
+    if (!isLocal()) {
+      ui.coords.textContent = text
+      ui.coords.dataset.lonlat = `${lng.toFixed(6)}, ${lat.toFixed(6)}`
+    }
     if (drawing?.start) {
       const s = drawing.start
       pushBbox([Math.min(s.lng, lng), Math.min(s.lat, lat), Math.max(s.lng, lng), Math.max(s.lat, lat)])
@@ -309,6 +320,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
 
   /** Which coordinates a pasted shape is in: the SRID decides when there is one, else the select. */
   function pastedCrs(srid) {
+    if (isLocal()) return srid === null || srid === undefined ? 'native' : null // only the file's own coordinates mean something
     if (srid === null || srid === undefined) return ui.pasteCrs.value === 'native' && projected() ? 'native' : 'wgs84'
     if (LONLAT_SRIDS.has(srid)) return 'wgs84'
     if (projected() && layer.crs.code === `EPSG:${srid}`) return 'native'
@@ -465,10 +477,16 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       ui.colorBy.dispatchEvent(new Event('change'))
       for (const sel of [ui.gotoCrs, ui.pasteCrs]) {
         const keep = sel.value
-        sel.replaceChildren(new Option('lon/lat (WGS84)', 'wgs84'))
-        if (projected()) sel.add(new Option(`${layer.crs.code ?? 'File CRS'} (file)`, 'native'))
-        sel.value = keep === 'native' && projected() ? 'native' : 'wgs84'
+        sel.replaceChildren(...(isLocal() ? [] : [new Option('lon/lat (WGS84)', 'wgs84')]))
+        if (projected()) sel.add(new Option(isLocal() ? 'File coordinates' : `${layer.crs.code ?? 'File CRS'} (file)`, 'native'))
+        sel.value = isLocal() || (keep === 'native' && projected()) ? 'native' : 'wgs84'
       }
+      // Unknown CRS: no basemap (it would be wrong), until a file with a known CRS opens.
+      ui.basemap.disabled = isLocal()
+      ui.basemap.title = isLocal() ? 'No basemap: the file has no coordinate system' : ''
+      ui.container.classList.toggle('local-frame', isLocal())
+      if (isLocal() && basemapId !== 'blank') setBasemap('blank', { remember: false })
+      else if (!isLocal() && basemapId === 'blank' && usualBasemap() !== 'blank') setBasemap(usualBasemap(), { remember: false })
       ui.pasteCrs.hidden = !projected()
       ui.mapNote.hidden = true
       ui.itemNote.hidden = !layer?.itemNote
@@ -498,7 +516,9 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     refreshTheme,
     note(text) {
       ui.mapNote.hidden = !text
-      ui.mapNote.textContent = text ?? ''
+      ui.mapNote.innerHTML = text ? `<span>${escapeHtml(text)}</span><button title="Hide this note">${icon('close', 11)}</button>` : ''
+      const close = ui.mapNote.querySelector('button')
+      if (close) close.onclick = () => { ui.mapNote.hidden = true }
     },
     clearBbox() { ui.bboxFilter.checked = false; setBbox(null, { notify: false }) },
     get bbox() { return bbox },

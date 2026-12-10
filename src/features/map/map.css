@@ -79,7 +79,10 @@
 .map-note {
   position: absolute; left: 50%; top: calc(var(--toolbar-h, 44px) + 20px); transform: translateX(-50%); z-index: 3; max-width: 520px;
   padding: 8px 14px; border-radius: 6px; background: #fff4e5; color: #8a4b00; border: 1px solid #ffd8a8; font-size: 12.5px;
+  display: flex; gap: 10px; align-items: flex-start;
 }
+.map-note[hidden] { display: none; }
+.map-note button { flex: none; border: none; background: none; color: inherit; padding: 2px; cursor: pointer; }
 .map-item-note {
   position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 2; max-width: 60%;
   padding: 4px 12px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--border);
@@ -88,3 +91,6 @@
 .legend-item { display: flex; align-items: center; gap: 6px; margin: 2px 0; overflow: hidden; white-space: nowrap; }
 .legend-item .swatch { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .maplibregl-ctrl-attrib { font-size: 10.5px; }
+
+/* Unknown CRS (core/geo.js localFrame): the scale bar would measure the stand-in degrees, not the data. */
+.local-frame .maplibregl-ctrl-scale { display: none; }

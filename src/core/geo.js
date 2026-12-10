@@ -63,6 +63,23 @@ export function buildFeatures(rows, geomCol, projection, startIndex = 0) {
   return { features, bboxes, extent }
 }
 
+/**
+ * A stand-in projection for data whose CRS is unknown: shift and scale its own coordinates into a
+ * 2-degree square at 0,0, where the map's Web Mercator is flat to well under 0.1 %, so shapes, angles
+ * and relative distances look right. It says nothing about where the data is on Earth.
+ * @param {number[]} extent  [minx, miny, maxx, maxy] in the file's coordinates
+ */
+export function localFrame([minx, miny, maxx, maxy]) {
+  const cx = (minx + maxx) / 2, cy = (miny + maxy) / 2
+  const k = 2 / (Math.max(maxx - minx, maxy - miny) || 1)
+  return {
+    identity: false,
+    local: true,
+    forward: c => { const o = c.slice(); o[0] = (c[0] - cx) * k; o[1] = (c[1] - cy) * k; return o },
+    inverse: c => { const o = c.slice(); o[0] = c[0] / k + cx; o[1] = c[1] / k + cy; return o },
+  }
+}
+
 /** Rounds a coordinate back from a projection round trip: 1e-9 for degrees, 1e-6 for metres or feet. */
 const tidy = v => { const k = Math.abs(v) <= 360 ? 1e9 : 1e6; return Math.round(v * k) / k }
 

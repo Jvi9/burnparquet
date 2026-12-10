@@ -34,3 +34,38 @@ export function columnStats(rows, view, column) {
     distinct: distinct.size, distinctCapped: distinct.size > 10_000, top,
   }
 }
+
+/**
+ * Bins of a numeric column over the rows in view. Whole numbers with few distinct values get one bin
+ * each (counts of 0, 1, 2… read better than ranges); otherwise ceil(log2 n) + 1 bins (Sturges), 6 to 30.
+ * @returns {{ edges: number[], counts: number[], integer: boolean } | null}  edges has counts.length + 1 entries
+ */
+export function histogram(rows, view, name, min, max) {
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) return null
+  let n = 0, integer = true
+  for (const rid of view) {
+    const v = rows[rid][name]
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue
+    n++
+    if (integer && !Number.isInteger(v)) integer = false
+  }
+  if (!n) return null
+  let bins, lo = min, width
+  if (integer && max - min + 1 <= 30) {
+    bins = max - min + 1
+    lo = min - 0.5
+    width = 1
+  } else {
+    bins = Math.max(6, Math.min(30, Math.ceil(Math.log2(n)) + 1))
+    width = (max - min) / bins || 1
+    if (max === min) { bins = 1; lo = min - 0.5; width = 1 }
+  }
+  const counts = new Array(bins).fill(0)
+  for (const rid of view) {
+    const v = rows[rid][name]
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue
+    counts[Math.min(bins - 1, Math.max(0, Math.floor((v - lo) / width)))]++
+  }
+  const edges = Array.from({ length: bins + 1 }, (_, i) => lo + i * width)
+  return { edges, counts, integer: integer && width === 1 }
+}

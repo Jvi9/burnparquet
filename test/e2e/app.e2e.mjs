@@ -197,6 +197,23 @@ test('a shapefile with its .dbf and .prj opens on the map, reprojected', async (
   assert.ok(lon > -69 && lon < -68, `lon ${lon}`)
 })
 
+test('a shapefile without .prj is drawn in its own coordinates on a blank map', async () => {
+  const shp = writeShp(5, [[square(350000, 7400000, 800, true)], [square(352000, 7401000, 1200, true)]])
+  await page.setInputFiles('#fileInput', [{ name: 'parcels.shp', mimeType: 'application/octet-stream', buffer: Buffer.from(shp) }])
+  await page.waitForFunction(() => window.burnparquet.state.file?.name === 'parcels.shp' && window.burnparquet.state.status === 'ready')
+  assert.equal(await state(() => window.burnparquet.state.geo.local), true)
+  await page.click('#tab-map')
+  await page.waitForTimeout(1200)
+  assert.equal(await page.inputValue('#basemapSelect'), 'blank')
+  assert.equal(await page.isDisabled('#basemapSelect'), true)
+  const box = await page.locator('#map').boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForTimeout(200)
+  assert.match(await page.textContent('#cursorCoords'), /^35\d{4}\.\d+, 740\d{4}\.\d+ {2}\(file coordinates\)/)
+  await page.click('#mapNote button')
+  assert.equal(await page.isHidden('#mapNote'), true)
+})
+
 test('a typed filter narrows the rows; a typo says which column is unknown', async () => {
   await open('soil_sensors_multi.parquet')
   await page.fill('#filterInput', 'battery > 3.6 and temperatur > 20')

@@ -83,3 +83,24 @@ test('NDJSON: objects per line, GeoJSON features become geometry rows, bad lines
   assert.ok(src.columns.find(c => c.name === 'geometry').isGeo)
   assert.throws(() => parseNdjson('{"a":1}\nnope'), /Line 2/)
 })
+
+test('unknown CRS: drawn in its own coordinates (local frame), not exported as lon/lat', async () => {
+  const { createApp } = await import('../../src/core/app.js')
+  const { createProj4Projection } = await import('../../src/adapters/projection/proj4.js')
+  const { exportTable } = await import('../../src/core/export.js')
+  const app = createApp({ readers: [shapefileReader], projection: createProj4Projection({ fetchDefinition: async () => null }) })
+  const shp = writeShp(1, [[350000, 7400000], [351000, 7400500], [350500, 7402000]])
+  await app.openEntry({ path: 'wells.shp', getFile: async () => asFile(shp, 'wells.shp'), sibling: async () => null })
+  const s = app.store.get()
+  assert.equal(s.geo.local, true)
+  assert.equal(s.geo.features.length, 3)
+  assert.match(s.geo.note, /own coordinates/)
+  const [x, y] = s.geo.features[1].geometry.coordinates
+  assert.ok(Math.abs(x) <= 1 && Math.abs(y) <= 1, `inside the 2-degree frame: ${x}, ${y}`)
+  // Shapes keep their proportions: 1000 m east and 500 m north stay 2:1.
+  const [x0, y0] = s.geo.features[0].geometry.coordinates
+  assert.ok(Math.abs((x - x0) / (y - y0) - 2) < 1e-9)
+  // The row still reads its own coordinates, and export does not call the frame lon/lat.
+  assert.deepEqual(s.rows[1].geometry.coordinates.slice(0, 2), [351000, 7400500])
+  assert.equal(exportTable(s).lonlat, null)
+})

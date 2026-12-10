@@ -2,14 +2,14 @@
 // Shows:    a headline (rows, columns by role, what the table holds, time span, where), the data checks
 //           (core/quality.js: swapped coordinates, empty / constant / duplicate columns, gaps, items that
 //           stopped early, flagged readings), the items with the "Items by" picker and a row per item
-//           (time step, gaps, flags), a card per measure; then, folded away, every column
+//           (time step, gaps, flags), a card per measure with its histogram; then, folded away, every column
 //           (role, type, nulls, summary, storage) and the file details (Parquet version, row groups…).
 // Shapes:   every table.
 // Listens:  dataset, rows, view, shape.
 // Sends:    app.setItemCol(col).
 import './overview.css'
 import { escapeHtml, formatBytes, formatCount, formatDate, formatNumber } from '../../core/format.js'
-import { columnStats } from '../../core/stats.js'
+import { columnStats, histogram } from '../../core/stats.js'
 import { itemKey, itemName } from '../../core/shape.js'
 import { describeDuration, describeStep } from '../../core/quality.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
@@ -163,13 +163,29 @@ function measureCards(state) {
     if (!c) continue
     const s = columnStats(rows, view, c)
     const body = s.numeric
-      ? `<div class="stat-value">μ ${formatNumber(s.mean)}</div><div class="stat-range">min ${formatNumber(s.min)} · max ${formatNumber(s.max)}</div>`
+      ? `<div class="stat-value">μ ${formatNumber(s.mean)}</div>${histogramSvg(histogram(rows, view, name, s.min, s.max), s.mean)}<div class="stat-range">min ${formatNumber(s.min)} · max ${formatNumber(s.max)}</div>`
       : '<div class="stat-value small">no values</div>'
     const nulls = s.nulls ? `${formatCount(s.nulls)} null (${formatNumber((100 * s.nulls) / Math.max(1, s.nulls + s.count), 0)}%)` : 'no nulls'
     html += `<div class="stat-box${s.count ? '' : ' empty'}"><div class="stat-label" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>${body}<div class="stat-nulls">${nulls}</div></div>`
   }
   if (names.length > MAX_MEASURE_CARDS) html += `<div class="stat-box more"><div class="stat-value small">+${formatCount(names.length - MAX_MEASURE_CARDS)} more</div><div class="stat-range">under All columns</div></div>`
   return html
+}
+
+/** The distribution of a measure as bars, with the mean marked; each bar says its range and count on hover. */
+function histogramSvg(h, mean) {
+  if (!h) return ''
+  const W = 200, H = 52
+  const peak = Math.max(1, ...h.counts) // counts has at most 30 entries
+  const bw = W / h.counts.length
+  const x = v => ((v - h.edges[0]) / (h.edges[h.edges.length - 1] - h.edges[0])) * W
+  const bars = h.counts.map((c, i) => {
+    const bh = c ? Math.max(1.5, (c / peak) * (H - 2)) : 0
+    const range = h.integer ? formatNumber(h.edges[i] + 0.5) : `${formatNumber(h.edges[i], 3)} to ${formatNumber(h.edges[i + 1], 3)}`
+    return `<rect x="${(i * bw + 0.5).toFixed(2)}" y="${(H - bh).toFixed(2)}" width="${Math.max(0.5, bw - 1).toFixed(2)}" height="${bh.toFixed(2)}"><title>${escapeHtml(range)}: ${formatCount(c)} row${c === 1 ? '' : 's'}</title></rect>`
+  }).join('')
+  const m = mean === null ? '' : `<line class="hist-mean" x1="${x(mean).toFixed(2)}" x2="${x(mean).toFixed(2)}" y1="0" y2="${H}"><title>mean ${escapeHtml(formatNumber(mean))}</title></line>`
+  return `<svg class="hist" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Distribution">${bars}${m}</svg>`
 }
 
 // ---- all columns (folded) -------------------------------------------------------------------

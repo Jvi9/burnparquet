@@ -156,10 +156,11 @@ export function createMapPanel() {
     $('featureSummary').textContent = geometrySummary(g)
     const sel = $('featureCrs')
     const p = state.geo.projection
-    const options = !p || p.identity ? [['wgs84', 'WGS84 (lon/lat)']] : [['wgs84', 'WGS84 (lon/lat)'], ['native', state.geo.crs?.label ?? 'File CRS']]
+    const options = state.geo.local ? [['native', 'File coordinates']]
+      : !p || p.identity ? [['wgs84', 'WGS84 (lon/lat)']] : [['wgs84', 'WGS84 (lon/lat)'], ['native', state.geo.crs?.label ?? 'File CRS']]
     const keep = sel.value
     sel.replaceChildren(...options.map(([v, t]) => new Option(t, v)))
-    sel.value = options.some(([v]) => v === keep) ? keep : 'wgs84'
+    sel.value = options.some(([v]) => v === keep) ? keep : options[0][0]
     sel.hidden = options.length === 1
   }
 

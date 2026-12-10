@@ -98,7 +98,7 @@ function swappedCoordinates(rows, plain, geo) {
   for (const lon of lons) {
     for (const lat of lats) {
       let straight = 0, swapped = 0, total = 0, latOut = 0, lonOk = 0
-      const points = geo?.allFeatures ?? []
+      const points = geo?.local ? [] : geo?.allFeatures ?? [] // a local frame is not lon/lat
       if (points.length) {
         for (const f of points) {
           if (f.geometry?.type !== 'Point') continue
