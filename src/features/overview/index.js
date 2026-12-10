@@ -1,7 +1,7 @@
-// OVERVIEW · what is in the file.
-// Shows:    file facts (rows, row groups, CRS, extent…), what the table holds (one item over time, many
-//           items, plain records) with the "Items by" picker and a row per item, a stats card per column,
-//           the schema.
+// OVERVIEW · what is in the file, most important first.
+// Shows:    a headline (rows, columns by role, what the table holds, time span, where), the items with the
+//           "Items by" picker and a row per item, a card per measure; then, folded away, every column
+//           (role, type, nulls, summary, storage) and the file details (Parquet version, row groups…).
 // Shapes:   every table.
 // Listens:  dataset, rows, view, shape.
 // Sends:    app.setItemCol(col).
@@ -19,10 +19,13 @@ const SHAPES = {
 }
 const MAX_ITEM_ROWS = 500
 const ITEM_MEASURES = 3
+const MAX_MEASURE_CARDS = 12
 
 /** @returns {import('../../ports/index.js').Panel} */
 export function createOverviewPanel() {
-  let facts, stats, schema, itemsBox, ctx
+  let headline, measures, itemsBox, columnsBox, columnsTable, factsBox, ctx
+  let current = null
+  const renderColumns = () => { if (columnsBox.open && current) columnsTable.innerHTML = columnsTableHtml(current) }
   return {
     id: 'overview',
     title: 'Overview',
@@ -30,11 +33,20 @@ export function createOverviewPanel() {
     supports: state => state.status === 'ready',
     mount(el, context) {
       ctx = context
-      el.innerHTML = '<dl id="fileFacts" class="facts"></dl><h3>Items</h3><div id="itemsBox"></div><h3>Columns</h3><div id="statsGrid"></div><h3>Schema</h3><div id="schemaTable" class="table-scroll"></div>'
-      facts = el.querySelector('#fileFacts')
-      stats = el.querySelector('#statsGrid')
-      schema = el.querySelector('#schemaTable')
+      el.innerHTML = `
+        <div id="ovHeadline" class="ov-headline"></div>
+        <section id="itemsBox" class="ov-section"></section>
+        <section class="ov-section"><h3 id="measuresTitle">Measures</h3><div id="statsGrid"></div></section>
+        <details id="columnsBox" class="ov-details"><summary>All columns</summary><div id="columnsTable" class="table-scroll"></div></details>
+        <details id="factsBox" class="ov-details"><summary>File details</summary><dl id="fileFacts" class="facts"></dl></details>`
+      headline = el.querySelector('#ovHeadline')
+      measures = el.querySelector('#statsGrid')
       itemsBox = el.querySelector('#itemsBox')
+      columnsBox = el.querySelector('#columnsBox')
+      columnsTable = el.querySelector('#columnsTable')
+      factsBox = el.querySelector('#fileFacts')
+      // Every column's stats cost a pass over the rows each: only while the section is open.
+      columnsBox.addEventListener('toggle', renderColumns)
       itemsBox.addEventListener('change', e => {
         if (e.target.id !== 'itemsBy') return
         const v = e.target.value
@@ -42,14 +54,126 @@ export function createOverviewPanel() {
       })
     },
     update(state, changes) {
+      current = state
+      if (['dataset', 'rows', 'shape', 'view'].some(c => changes.has(c))) headline.innerHTML = headlineHtml(state)
       if (['dataset', 'rows', 'shape'].some(c => changes.has(c))) itemsBox.innerHTML = itemsSection(state)
       if (!['dataset', 'rows', 'view'].some(c => changes.has(c))) return
-      facts.innerHTML = factList(state).map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')
-      stats.innerHTML = statCards(state) || '<p class="muted">No columns to summarise.</p>'
-      schema.innerHTML = schemaTable(state.columns)
+      const cards = measureCards(state)
+      measures.innerHTML = cards || '<p class="muted small">No numeric measures. Text, dates, coordinates and ids are listed under All columns.</p>'
+      factsBox.innerHTML = factList(state).map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')
+      renderColumns()
     },
   }
 }
+
+// ---- headline ---------------------------------------------------------------------------
+
+/** What each column is for: geometry, time, item, coordinate, row id, measure, or other. */
+function roleOf(state) {
+  const { shape, timeCol, roles, numericColumns } = state
+  const coords = new Set(roles?.coordinates ?? [])
+  const ids = new Set(roles?.rowIds ?? [])
+  const measures = new Set(numericColumns)
+  return c => {
+    if (c.isGeo) return 'geometry'
+    if (c.name === timeCol) return 'time'
+    if (shape?.itemCol && c.name === shape.itemCol) return 'item'
+    if (shape?.labelCol && c.name === shape.labelCol) return 'item name'
+    if (coords.has(c.name)) return 'coordinate'
+    if (ids.has(c.name)) return 'row id'
+    if (measures.has(c.name)) return 'measure'
+    return ''
+  }
+}
+
+const tile = (label, value, sub = '', cls = '') => `<div class="ov-tile${cls ? ` ${cls}` : ''}"><div class="ov-tile-label">${escapeHtml(label)}</div><div class="ov-tile-value">${value}</div>${sub ? `<div class="ov-tile-sub">${sub}</div>` : ''}</div>`
+
+function headlineHtml(state) {
+  const { source, rows, rawRows, columns, numericColumns, shape, timeCol, geo, view } = state
+  const tiles = []
+  const loaded = (rawRows ?? rows).length
+  const rowsSub = loaded < source.numRows ? `${formatCount(loaded)} loaded` : state.long ? `${formatCount(rows.length)} after pivot` : ''
+  tiles.push(tile('Rows', formatCount(source.numRows), escapeHtml(rowsSub)))
+
+  const role = roleOf(state)
+  const counts = new Map()
+  for (const c of columns) { const r = role(c) || 'other'; counts.set(r, (counts.get(r) ?? 0) + 1) }
+  const order = ['measure', 'time', 'item', 'geometry', 'coordinate', 'row id', 'other']
+  const plural = { measure: 'measures', coordinate: 'coordinates', 'row id': 'row ids' }
+  const parts = order.filter(r => counts.has(r)).map(r => `${counts.get(r)} ${counts.get(r) > 1 ? plural[r] ?? r : r}`)
+  tiles.push(tile('Columns', formatCount(columns.length), escapeHtml(parts.join(' · '))))
+
+  if (shape) {
+    const list = shape.fileItems ?? shape.items
+    const value = shape.itemCol && list.length > 1 ? `${formatCount(list.length)} items` : shape.kind === 'single-series' ? 'One series' : 'Records'
+    const sub = shape.itemCol && list.length > 1 ? `by <code>${escapeHtml(shape.itemCol)}</code>${timeCol ? ', over time' : ''}` : escapeHtml(SHAPES[shape.kind])
+    tiles.push(tile('Holds', value, sub))
+  }
+
+  if (timeCol) {
+    const s = columnStats(rows, view, { name: timeCol, isGeo: false })
+    const range = s.dateRange ?? (s.numeric ? [s.min, s.max] : null)
+    if (range) {
+      const days = s.dateRange ? (s.dateRange[1].getTime() - s.dateRange[0].getTime()) / 86_400_000 : null
+      const span = days === null ? '' : days >= 2 ? `${formatNumber(Math.round(days))} days` : days * 24 >= 2 ? `${formatNumber(Math.round(days * 24))} hours` : ''
+      const fmt = v => escapeHtml(s.dateRange ? formatDate(v).slice(0, 10) : formatNumber(v))
+      tiles.push(tile('Time span', `${fmt(range[0])} <span class="muted">→</span> ${fmt(range[1])}`, `${span ? `${escapeHtml(span)} · ` : ''}<code>${escapeHtml(timeCol)}</code>`, 'wide'))
+    }
+  }
+
+  if (geo) {
+    const warn = !geo.projection || geo.note
+    const ext = geo.extent ? `[${geo.extent.map(v => +v.toFixed(2)).join(', ')}]` : ''
+    tiles.push(tile('Where', escapeHtml(geo.crs.label), warn ? escapeHtml(geo.note ?? 'not placed on the map') : escapeHtml(ext), `wide${warn ? ' warn' : ''}`))
+  }
+
+  if (!numericColumns.length && !shape?.itemCol) tiles.push(tile('Charts', 'none', 'no numeric measures'))
+  return tiles.join('')
+}
+
+// ---- measures ---------------------------------------------------------------------------
+
+function measureCards(state) {
+  const { columns, rows, view, numericColumns, shape } = state
+  const skip = new Set([shape?.itemCol, shape?.labelCol])
+  const names = numericColumns.filter(c => !skip.has(c))
+  let html = ''
+  for (const name of names.slice(0, MAX_MEASURE_CARDS)) {
+    const c = columns.find(x => x.name === name)
+    if (!c) continue
+    const s = columnStats(rows, view, c)
+    const body = s.numeric
+      ? `<div class="stat-value">μ ${formatNumber(s.mean)}</div><div class="stat-range">min ${formatNumber(s.min)} · max ${formatNumber(s.max)}</div>`
+      : '<div class="stat-value small">no values</div>'
+    const nulls = s.nulls ? `${formatCount(s.nulls)} null (${formatNumber((100 * s.nulls) / Math.max(1, s.nulls + s.count), 0)}%)` : 'no nulls'
+    html += `<div class="stat-box${s.count ? '' : ' empty'}"><div class="stat-label" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>${body}<div class="stat-nulls">${nulls}</div></div>`
+  }
+  if (names.length > MAX_MEASURE_CARDS) html += `<div class="stat-box more"><div class="stat-value small">+${formatCount(names.length - MAX_MEASURE_CARDS)} more</div><div class="stat-range">under All columns</div></div>`
+  return html
+}
+
+// ---- all columns (folded) -------------------------------------------------------------------
+
+function columnsTableHtml(state) {
+  const { columns, rows, view } = state
+  const role = roleOf(state)
+  const body = columns.map(c => {
+    const s = c.isGeo ? null : columnStats(rows, view, c)
+    let summary = ''
+    if (!s) summary = 'geometry'
+    else if (!s.count) summary = '<span class="warn-text">all empty</span>'
+    else if (s.numeric && ['coordinate', 'row id'].includes(role(c))) summary = `${formatNumber(s.min, 6)} → ${formatNumber(s.max, 6)}`
+    else if (s.numeric) summary = s.min === s.max ? `always ${formatNumber(s.min)}` : `μ ${formatNumber(s.mean)} · ${formatNumber(s.min)} → ${formatNumber(s.max)}`
+    else if (s.dateRange) summary = `${escapeHtml(formatDate(s.dateRange[0]))} → ${escapeHtml(formatDate(s.dateRange[1]))}`
+    else if (s.top) summary = s.distinct === 1 ? `always “${escapeHtml(String(s.top[0]).slice(0, 40))}”` : `${s.distinctCapped ? '>10,000' : formatCount(s.distinct)} distinct · most common “${escapeHtml(String(s.top[0]).slice(0, 30))}” (${formatCount(s.top[1])})`
+    const nulls = !s ? '' : s.nulls ? formatCount(s.nulls) : '—'
+    const r = role(c)
+    return `<tr><td><strong>${escapeHtml(c.name)}</strong></td><td>${r ? `<span class="role role-${r.replace(' ', '-')}">${escapeHtml(r)}</span>` : ''}</td><td>${escapeHtml(c.type)}</td><td class="num">${nulls}</td><td class="summary">${summary}</td><td class="muted">${escapeHtml(c.physical)}${c.codecs.length ? ` · ${escapeHtml(c.codecs.join(', '))}` : ''}</td></tr>`
+  })
+  return `<table><thead><tr><th>Column</th><th>Role</th><th>Type</th><th>Nulls</th><th>Values (rows in view)</th><th>Storage</th></tr></thead><tbody>${body.join('')}</tbody></table>`
+}
+
+// ---- file details (folded) ------------------------------------------------------------------
 
 function factList({ file, source, columns, rows, rawRows, long, geo }) {
   const items = [['File', file.name], ['Size', formatBytes(file.size)]]
@@ -72,6 +196,11 @@ function factList({ file, source, columns, rows, rawRows, long, geo }) {
       const g = source.meta.geometryFrom
       if (g) items.push(['Geometry', Array.isArray(g) ? `points from ${g.join(', ')}` : `parsed from "${g}" (WKT/WKB)`])
     }
+    if (source.kind === 'shapefile') {
+      items.push(['Shape type', source.meta.shapeType])
+      if (source.meta.encoding) items.push(['Text encoding', source.meta.encoding])
+      if (source.meta.missing.length) items.push(['Missing', source.meta.missing.map(x => `.${x}`).join(', ')])
+    }
   }
   if (geo) items.push(['CRS', geo.crs.label])
   if (long) items.push(['Long format', `pivoted on ${long.keys.join(', ')} → ${long.variables.length} variables (${formatCount(rows.length)} wide rows)`])
@@ -79,37 +208,7 @@ function factList({ file, source, columns, rows, rawRows, long, geo }) {
   return items
 }
 
-function statCards({ columns, rows, view, roles }) {
-  let html = ''
-  const coords = new Set(roles?.coordinates ?? [])
-  const ids = new Set(roles?.rowIds ?? [])
-  for (const c of columns) {
-    if (c.isGeo) continue
-    const s = columnStats(rows, view, c)
-    let body
-    // Coordinates and row ids: a range or a count, never a mean.
-    if (s.numeric && coords.has(c.name)) {
-      body = `<div class="stat-value small">coordinate</div><div class="stat-range">${formatNumber(s.min, 6)} → ${formatNumber(s.max, 6)}</div>`
-    } else if (s.numeric && ids.has(c.name)) {
-      body = `<div class="stat-value small">row id · unique</div><div class="stat-range">${formatNumber(s.min, 0)} → ${formatNumber(s.max, 0)}</div>`
-    } else if (s.numeric) {
-      body = `<div class="stat-value">μ ${formatNumber(s.mean)}</div><div class="stat-range">min ${formatNumber(s.min)} · max ${formatNumber(s.max)}</div>`
-    } else if (s.dateRange) {
-      body = `<div class="stat-value small">${escapeHtml(formatDate(s.dateRange[0]))}</div><div class="stat-range">to ${escapeHtml(formatDate(s.dateRange[1]))}</div>`
-    } else if (s.top) {
-      body = `<div class="stat-value small">${s.distinctCapped ? '>10,000' : formatCount(s.distinct)} distinct</div><div class="stat-range">most common: ${escapeHtml(String(s.top[0]).slice(0, 40))} (${formatCount(s.top[1])})</div>`
-    } else {
-      body = '<div class="stat-value small">—</div>'
-    }
-    html += `<div class="stat-box"><div class="stat-label" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</div>${body}<div class="stat-nulls">${s.nulls ? `${formatCount(s.nulls)} null` : 'no nulls'}</div></div>`
-  }
-  return html
-}
-
-function schemaTable(columns) {
-  const rows = columns.map(c => `<tr><td>${escapeHtml(c.name)}${c.isGeo ? ' <span class="badge geo">geo</span>' : ''}</td><td>${escapeHtml(c.type)}</td><td>${escapeHtml(c.physical)}</td><td>${c.nullable ? 'yes' : 'no'}</td><td>${escapeHtml(c.codecs.join(', ') || '—')}</td></tr>`)
-  return `<table><thead><tr><th>Column</th><th>Type</th><th>Physical</th><th>Nullable</th><th>Compression</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
-}
+// ---- items ----------------------------------------------------------------------------------
 
 function itemsSection({ shape, columns, rows, numericColumns, source, roles }) {
   if (!shape) return ''
@@ -126,15 +225,15 @@ function itemsSection({ shape, columns, rows, numericColumns, source, roles }) {
   const select = `<label class="items-by">Items by <select id="itemsBy">${options.map(([v, t]) => `<option value="${escapeHtml(v)}"${v === current ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select></label>`
 
   const list = shape.fileItems ?? shape.items
-  let summary = `<strong>${escapeHtml(SHAPES[shape.kind])}</strong>`
-  if (shape.itemCol) {
-    summary += ` · ${formatCount(list.length)} item${list.length === 1 ? '' : 's'} by <code>${escapeHtml(shape.itemCol)}</code>`
-    if (shape.labelCol) summary += `, named by <code>${escapeHtml(shape.labelCol)}</code>`
-    summary += shape.scope === 'file'
-      ? ` · counted over all ${formatCount(shape.rowsChecked ?? source.numRows)} rows of the file`
-      : ` · counted in the ${formatCount(rows.length)} loaded rows`
+  if (!shape.itemCol || list.length < 2) {
+    // No items: one quiet line, the picker still at hand.
+    return `<p class="items-summary muted">${escapeHtml(SHAPES[shape.kind])}. ${select}</p>`
   }
-  if (!shape.itemCol || list.length < 2) return `<p class="items-summary">${summary}</p>${select}`
+  let summary = `${formatCount(list.length)} items by <code>${escapeHtml(shape.itemCol)}</code>`
+  if (shape.labelCol) summary += `, named by <code>${escapeHtml(shape.labelCol)}</code>`
+  summary += shape.scope === 'file'
+    ? ` · counted over all ${formatCount(shape.rowsChecked ?? source.numRows)} rows of the file`
+    : ` · counted in the ${formatCount(rows.length)} loaded rows`
 
   // Per item: rows, time span, and the mean of a few measures over the loaded rows.
   const measures = numericColumns.filter(c => c !== shape.itemCol && c !== shape.labelCol).slice(0, ITEM_MEASURES)
@@ -157,5 +256,5 @@ function itemsSection({ shape, columns, rows, numericColumns, source, roles }) {
   }).join('')
   const more = list.length > MAX_ITEM_ROWS ? `<p class="muted small">First ${MAX_ITEM_ROWS} of ${formatCount(list.length)} items.</p>` : ''
   const partial = shape.fileItems && shape.items.length < shape.fileItems.length ? `<p class="muted small">${formatCount(shape.items.length)} of these items are in the loaded rows; means use loaded rows only. Load more rows to see the rest on the map and charts.</p>` : ''
-  return `<p class="items-summary">${summary}</p>${select}<div class="table-scroll items-table"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>${more}${partial}`
+  return `<div class="items-head"><h3>Items</h3>${select}</div><p class="items-summary">${summary}</p><div class="table-scroll items-table"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>${more}${partial}`
 }

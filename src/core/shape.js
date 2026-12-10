@@ -88,7 +88,7 @@ export function scoreCandidates(rows, columns, timeCol) {
 /** A text column that maps 1:1 to the item column, to show as the item's label (e.g. name for sensor_id). */
 export function findLabelColumn(rows, columns, itemCol) {
   const options = columns.filter(c => c.name !== itemCol && !c.isGeo && !isCoordinateName(c.name) && rows.some(r => typeof r[c.name] === 'string'))
-  options.sort((a, b) => LABEL_NAME.test(b.name) - LABEL_NAME.test(a.name))
+  options.sort((a, b) => Number(LABEL_NAME.test(b.name)) - Number(LABEL_NAME.test(a.name)))
   for (const c of options) {
     const map = new Map()
     let ok = true

@@ -5,6 +5,8 @@ import { createApp } from './core/app.js'
 import { parquetReader } from './adapters/readers/parquet.js'
 import { jsonReader } from './adapters/readers/json.js'
 import { csvReader } from './adapters/readers/csv.js'
+import { shapefileReader } from './adapters/readers/shapefile.js'
+import { ndjsonReader } from './adapters/readers/ndjson.js'
 import { createProj4Projection } from './adapters/projection/proj4.js'
 import { createLocalSource } from './adapters/sources/local.js'
 import { listSamples } from './adapters/sources/samples.js'
@@ -19,14 +21,14 @@ import { createOverviewPanel } from './features/overview/index.js'
 import { createRecordPanel } from './features/record/index.js'
 
 // Driven side: file formats and coordinate systems.
-const readers = [parquetReader, csvReader, jsonReader]
+const readers = [parquetReader, csvReader, ndjsonReader, jsonReader, shapefileReader]
 const prefs = createLocalPrefs()
 const app = createApp({ readers, projection: createProj4Projection(), prefs })
 
 // Sections, in tab order. The first one that supports a file opens first.
 const panels = [createMapPanel(), createTablePanel(), createChartsPanel(), createOverviewPanel(), createRecordPanel()]
 
-const $ = id => document.getElementById(id)
+const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id))
 createShell({
   app,
   panels,

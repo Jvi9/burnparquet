@@ -5,8 +5,9 @@ import { Chart, LineController, LineElement, PointElement, LinearScale, Tooltip,
 import { formatCount, formatDate, formatNumber, isDate } from '../../core/format.js'
 import { itemKey, itemName } from '../../core/shape.js'
 import { el, debounce } from '../../ui/el.js'
+import { thinSeries } from '../../core/downsample.js'
 import { DASHES, getPalette, ROLES } from '../../ui/palettes.js'
-import { withAlpha } from '../../ui/tokens.js'
+import { cssVar, withAlpha } from '../../ui/tokens.js'
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, Tooltip, Filler)
 
@@ -14,9 +15,9 @@ const MAX_POINTS = 4000 // per chart, over all its lines
 const DEFAULT_CHARTS = 6
 const DEFAULT_ITEMS = 8
 const SEARCH_FROM = 12 // item bar gets a search box from this many items
-// dmsk-knife chart look: matte colours, light grid, grey ticks, no frame.
-const GRID = '#e9ecef'
-const TICKS = '#8a8f98'
+// dmsk-knife chart look: matte colours, light grid, grey ticks, no frame. Grid and ticks are chrome, so
+// they follow the theme (--border, --muted); the data colours stay on the palettes.
+const chrome = () => ({ grid: cssVar('--border') || '#e9ecef', ticks: cssVar('--muted') || '#8a8f98', surface: cssVar('--surface') || '#ffffff' })
 
 export function createChartsView(root, { onSelect }) {
   const grid = root.querySelector('#graphs')
@@ -123,17 +124,19 @@ export function createChartsView(root, { onSelect }) {
       lines.push({ label: null, color: null, dash: [], rids: view.slice(), xs: view.map(xOf) })
     }
 
-    // Thin long lines to keep charts fast; the note says so. Points are ordered by x so sorting the table never zigzags a line.
-    const total = lines.reduce((n, l) => n + l.rids.length, 0)
-    const stride = Math.max(1, Math.ceil(total / MAX_POINTS))
+    // Points are ordered by x so sorting the table never zigzags a line. Long lines are thinned per chart
+    // with LTTB (core/downsample.js), which keeps peaks; each line gets its share of MAX_POINTS.
     for (const l of lines) {
       const pts = []
-      l.rids.forEach((rid, i) => { if (i % stride === 0 && l.xs[i] !== null) pts.push({ rid, x: l.xs[i] }) })
+      l.rids.forEach((rid, i) => { if (l.xs[i] !== null) pts.push({ rid, x: l.xs[i] }) })
       if (timeCol) pts.sort((a, b) => a.x - b.x)
       l.points = pts
     }
-    const shownPoints = lines.reduce((n, l) => n + l.points.length, 0)
-    const parts = [`${formatCount(shownPoints)} points per chart${stride > 1 ? ` (every ${stride}th row of ${formatCount(total)})` : ''}`]
+    const total = lines.reduce((n, l) => n + l.points.length, 0)
+    const thinned = total > MAX_POINTS
+    const budget = l => Math.max(3, Math.floor((MAX_POINTS * l.points.length) / total))
+    const shownPoints = thinned ? lines.reduce((n, l) => n + Math.min(l.points.length, budget(l)), 0) : total
+    const parts = [`${thinned ? '≈' : ''}${formatCount(shownPoints)} points per chart${thinned ? ` (of ${formatCount(total)} rows, thinned so peaks and dips stay)` : ''}`]
     if (shape) parts.push(`${formatCount(lines.length)} line${lines.length === 1 ? '' : 's'}, one per item`)
     parts.push(`x axis: ${timeCol ?? 'row order'}`, 'click a point to select its row')
     note.textContent = parts.join(' · ')
@@ -145,22 +148,25 @@ export function createChartsView(root, { onSelect }) {
     const ticks = timeIsDate && Number.isFinite(xmin) ? timeTicks(xmin, xmax) : null
     const range = Number.isFinite(xmin) ? `${fmtX(xmin)} → ${fmtX(xmax)}` : ''
     const seriesColors = getPalette(ROLES.series, numericColumns.length)
+    const { grid: GRID, ticks: TICKS, surface } = chrome()
 
     numericColumns.forEach((col, ci) => {
       if (!chosen.has(col)) return
       let min = Infinity, max = -Infinity
+      /** @type {any[]} Chart.js line datasets */
       const datasets = lines.map(l => {
         const color = l.color ?? seriesColors[ci]
-        const data = l.points.map(p => {
+        let data = l.points.map(p => {
           const v = rows[p.rid][col]
           const y = typeof v === 'number' && Number.isFinite(v) ? v : null
           if (y !== null) { if (y < min) min = y; if (y > max) max = y }
           return { x: p.x, y, rid: p.rid }
         })
+        if (thinned) data = thinSeries(data.map(p => p.x), data.map(p => p.y), budget(l)).map(i => data[i])
         return {
           label: l.label ?? col, data, borderColor: color, backgroundColor: withAlpha(color, 0.08),
           fill: !shape, tension: 0.25, borderDash: l.dash,
-          pointRadius: shownPoints > 400 ? 0 : 2, pointHoverRadius: 5, pointBorderColor: '#ffffff', pointBorderWidth: 1,
+          pointRadius: shownPoints > 400 ? 0 : 2, pointHoverRadius: 5, pointBorderColor: surface, pointBorderWidth: 1,
           borderWidth: 1.6, borderCapStyle: 'round', spanGaps: false,
         }
       })

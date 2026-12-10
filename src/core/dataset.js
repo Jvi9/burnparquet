@@ -44,6 +44,7 @@ export function inferColumns(rows) {
   return names.map(name => {
     const sample = rows.find(r => r[name] !== null && r[name] !== undefined)?.[name]
     const isGeo = name === 'geometry' && !!sample && typeof sample === 'object' && 'type' in sample
+    /** @type {string} */
     let type = typeof sample
     if (isGeo) type = 'GEOMETRY'
     else if (sample === undefined) type = 'null'

@@ -33,7 +33,8 @@ export function initialState() {
 }
 
 /**
- * @param {{ readers: import('../ports/index.js').Reader[], projection: import('../ports/index.js').Projection, pageRows?: number }} ports
+ * @param {{ readers: import('../ports/index.js').Reader[], projection: import('../ports/index.js').Projection,
+ *           prefs?: import('../ports/index.js').Prefs | null, pageRows?: number }} ports
  */
 export function createApp({ readers, projection, prefs = null, pageRows = PAGE_ROWS }) {
   const store = createStore(initialState())
@@ -53,7 +54,7 @@ export function createApp({ readers, projection, prefs = null, pageRows = PAGE_R
       const file = await entry.getFile()
       const reader = readers.find(r => r.accepts(file.name))
       if (!reader) throw new Error('This file type is not supported.')
-      const source = await reader.open(file)
+      const source = await reader.open(file, { sibling: entry.sibling ?? (async () => null) })
       if (my !== token) return
       const reset = { ...initialState(), entry, file, source }
       if (source.kind === 'document') {

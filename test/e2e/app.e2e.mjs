@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
+import { writeShp, writeDbf, square } from '../helpers/shapefile-writer.mjs'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 const URL = pathToFileURL(resolve(ROOT, 'dist/burnparquet.html')).href
@@ -107,6 +108,22 @@ test('long-format telemetry is pivoted and charted', async () => {
   await page.waitForSelector('#panel-charts canvas')
 })
 
+test('WKT and EWKT pasted on the map are drawn, listed and removed', async () => {
+  await open('concessions_polygons_utm19s.parquet')
+  await page.click('.tabs button[data-tab="map"]')
+  await page.fill('#pasteInput', 'POLYGON((-68.7 -23.0, -68.6 -23.0, -68.6 -22.9, -68.7 -23.0))')
+  await page.click('#pasteBar button[type=submit]')
+  await page.waitForSelector('#pasteList:not([hidden])')
+  assert.equal(await page.locator('#pasteList .paste-chip').count(), 1)
+  // an EWKT in the file's CRS (UTM 19S) is reprojected; a line that is not WKT is reported, not drawn
+  await page.fill('#pasteInput', 'SRID=32719;POINT(530000 7460000)')
+  await page.click('#pasteBar button[type=submit]')
+  assert.equal(await page.locator('#pasteList .paste-chip').count(), 2)
+  assert.equal(await page.inputValue('#pasteInput'), '')
+  await page.click('#pasteList button[data-clear]')
+  assert.equal(await page.isVisible('#pasteList'), false)
+})
+
 test('multi-item GeoParquet: one line per item, one point per item, items listed', async () => {
   await open('soil_sensors_multi.parquet')
   await page.click('.tabs button[data-tab="map"]')
@@ -120,6 +137,10 @@ test('multi-item GeoParquet: one line per item, one point per item, items listed
   assert.match(await page.textContent('#itemBar .item-bar-title'), /^5 of 6 items/)
   await page.click('.tabs button[data-tab="overview"]')
   assert.equal(await page.locator('#itemsBox tbody tr').count(), 6)
+  assert.match(await page.textContent('#ovHeadline'), /6 items/)
+  assert.equal(await page.isVisible('#columnsTable'), false, 'every-column table starts folded')
+  await page.click('#columnsBox > summary')
+  assert.ok(await page.locator('#columnsTable tbody tr').count() > 5)
 })
 
 test('"Items by" can be changed and is remembered for the file', async () => {
@@ -156,6 +177,23 @@ test('dropping files on the window opens the first one', async () => {
   await page.waitForFunction(() => window.burnparquet.state.file?.name === 'dropped_gauges.csv' && window.burnparquet.state.status === 'ready')
   assert.equal(await page.isVisible('#dropOverlay'), false)
   assert.equal(await page.locator('#fileTree button.file').count(), 2)
+})
+
+test('a shapefile with its .dbf and .prj opens on the map, reprojected', async () => {
+  const shp = writeShp(5, [[square(530000, 7460000, 2000, true)], [square(540000, 7460000, 1000, true)]])
+  const dbf = writeDbf([{ name: 'name', type: 'C', length: 10 }], [{ name: 'North' }, { name: 'South' }])
+  const prj = 'PROJCS["WGS_1984_UTM_Zone_19S",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",10000000.0],PARAMETER["Central_Meridian",-69.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]'
+  await page.setInputFiles('#fileInput', [
+    { name: 'fields.shp', mimeType: 'application/octet-stream', buffer: Buffer.from(shp) },
+    { name: 'fields.dbf', mimeType: 'application/octet-stream', buffer: Buffer.from(dbf) },
+    { name: 'fields.prj', mimeType: 'text/plain', buffer: Buffer.from(prj) },
+  ])
+  await page.waitForFunction(() => window.burnparquet.state.file?.name === 'fields.shp' && window.burnparquet.state.status === 'ready')
+  assert.equal(await state(() => window.burnparquet.state.geo.crs.code), 'EPSG:32719')
+  assert.equal(await state(() => window.burnparquet.state.geo.features.length), 2)
+  assert.equal(await state(() => window.burnparquet.state.rows[0].name), 'North')
+  const lon = await state(() => window.burnparquet.state.geo.extent[0])
+  assert.ok(lon > -69 && lon < -68, `lon ${lon}`)
 })
 
 test('JSON documents open in the record view', async () => {

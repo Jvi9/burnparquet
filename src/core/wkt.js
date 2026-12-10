@@ -13,7 +13,7 @@ function hasZ(g) {
 
 const num = (v, digits) => (digits === undefined ? String(v) : String(+v.toFixed(digits)))
 
-/** @param {object} g GeoJSON geometry  @param {number} [digits] decimals to keep (default: all) */
+/** @param {any} g GeoJSON geometry  @param {number} [digits] decimals to keep (default: all) */
 export function toWkt(g, digits) {
   if (!g?.type || !(g.type in CODES)) throw new Error('Not a GeoJSON geometry')
   const z = hasZ(g)
@@ -155,7 +155,7 @@ export function parseWkbHex(text) {
     if (t >= 3000) { z = m = true; t -= 3000 } else if (t >= 2000) { m = true; t -= 2000 } else if (t >= 1000) { z = true; t -= 1000 }
     const type = TYPES[t]
     if (!type) throw new Error('unknown WKB type')
-    const dims = 2 + z + m
+    const dims = 2 + Number(z) + Number(m)
     const u32 = () => { const v = dv.getUint32(o, le); o += 4; return v }
     const pt = () => { const p = []; for (let d = 0; d < dims; d++) { p.push(dv.getFloat64(o, le)); o += 8 } return z ? p.slice(0, 3) : p.slice(0, 2) }
     const line = () => Array.from({ length: u32() }, pt)
@@ -174,4 +174,33 @@ export function parseWkbHex(text) {
   } catch {
     return null
   }
+}
+
+// ---- pasted text (the map's paste bar) ---------------------------------------------
+
+const NEXT_WKT = /(?<=\))\s*[,;]?\s*(?=(?:SRID=\d+;)?(?:POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)\b)/i
+
+/**
+ * Geometries pasted as text: one WKT / EWKT / hex (E)WKB, or several (one per line, one after the other,
+ * or hex strings separated by spaces or commas). Hex may carry a "0x" or "\x" prefix.
+ * Returns { shapes: [{ geometry, srid, text }], bad: [the start of each part that is neither] }.
+ */
+export function parseGeometryText(text) {
+  const one = t => {
+    const s = t.trim()
+    return parseWkbHex(s.replace(/^(0x|\\x)/i, '').replace(/\s+/g, '')) ?? parseWkt(s)
+  }
+  const all = String(text ?? '')
+  const whole = one(all)
+  if (whole) return { shapes: [{ ...whole, text: all.trim() }], bad: [] }
+  const shapes = [], bad = []
+  const parts = all.split(/\r?\n/).flatMap(line => line.split(NEXT_WKT))
+    .flatMap(p => (/^[\s,;]*((0x|\\x)?[0-9a-f]+[\s,;]+)+(0x|\\x)?[0-9a-f]+[\s,;]*$/i.test(p) ? p.split(/[\s,;]+/) : [p]))
+  for (const part of parts) {
+    if (!part.trim()) continue
+    const g = one(part)
+    if (g) shapes.push({ ...g, text: part.trim() })
+    else bad.push(part.trim().slice(0, 24))
+  }
+  return { shapes, bad }
 }

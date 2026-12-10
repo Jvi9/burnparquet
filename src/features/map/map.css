@@ -1,7 +1,7 @@
 @import 'maplibre-gl/dist/maplibre-gl.css';
 
 /* ---- map ---- */
-.map-wrap { position: relative; height: 100%; }
+.map-wrap { position: relative; height: 100%; container-type: inline-size; container-name: map; }
 #map { position: absolute; inset: 0; }
 .map-toolbar {
   position: absolute; top: 10px; left: 10px; right: 60px; z-index: 2;
@@ -13,8 +13,33 @@
 }
 .map-toolbar > label { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; font-size: 12px; color: var(--muted); }
 .map-toolbar > label select { border: none; background: transparent; color: var(--text); padding: 2px; max-width: 200px; }
+.map-toolbar > button { display: inline-flex; align-items: center; }
 .map-toolbar > button.active { background: var(--primary); color: #fff; }
+/* Narrow windows: icon-only buttons and shorter selects, so the toolbar stays on one or two rows. */
+@container map (max-width: 720px) {
+  .map-toolbar button .label { display: none; }
+  .map-toolbar > label select { max-width: 120px; }
+  .map-card.bbox, .map-card.feature { width: min(300px, calc(100% - 70px)); }
+}
 .map-card { position: absolute; z-index: 2; padding: 10px 12px; font-size: 12px; }
+/* ---- paste bar: WKT / WKB → shapes on the map ---- */
+.paste-bar {
+  flex-basis: 100%; max-width: 960px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 4px 4px 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow);
+}
+.paste-icon { color: var(--muted); display: inline-flex; }
+.paste-bar textarea {
+  flex: 1; min-width: 120px; border: none; background: transparent; color: var(--text); font: 12px/1.5 var(--mono); padding: 4px 2px; outline: none;
+  resize: none; overflow-y: auto; white-space: pre; overflow-x: hidden; width: 0;
+}
+.paste-bar select { border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); padding: 2px; font-size: 12px; max-width: 170px; }
+.paste-bar button { display: inline-flex; align-items: center; font-size: 12px; padding: 3px 10px; }
+.paste-list { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 2px; border-top: 1px solid var(--border); padding-top: 5px; }
+.paste-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 2px 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; }
+.paste-chip .swatch { width: 9px; height: 9px; border-radius: 2px; }
+.paste-chip button { border: none; background: none; padding: 1px 4px; font-size: 11.5px; }
+.paste-chip button.zoom:hover { text-decoration: underline; }
+.paste-list > button.link { border: none; background: none; color: var(--link); font-size: 11.5px; padding: 1px 4px; }
 .map-card h4 { margin: 0 0 6px; font-size: 13px; }
 .map-card .row { display: flex; gap: 6px; margin-top: 8px; }
 .map-card .row button { font-size: 12px; padding: 3px 8px; }
@@ -24,7 +49,7 @@
 .map-card.goto label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); text-align: left; }
 .map-card.goto input { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); font-family: var(--mono); font-size: 12px; }
 .map-card.goto select { flex: 1; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); padding: 3px; }
-.map-card.bbox { top: 52px; right: 52px; width: 330px; }
+.map-card.bbox { top: calc(var(--toolbar-h, 44px) + 16px); right: 52px; width: 330px; }
 .bbox-row { display: grid; grid-template-columns: 78px 1fr auto; align-items: center; gap: 6px; margin: 4px 0; }
 .bbox-row .label { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .bbox-row code { font-size: 11px; word-break: break-all; }
@@ -46,7 +71,7 @@
   background: rgba(22, 24, 29, 0.82); color: #f1f3f6;
 }
 .map-note {
-  position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 3; max-width: 520px;
+  position: absolute; left: 50%; top: calc(var(--toolbar-h, 44px) + 20px); transform: translateX(-50%); z-index: 3; max-width: 520px;
   padding: 8px 14px; border-radius: 6px; background: #fff4e5; color: #8a4b00; border: 1px solid #ffd8a8; font-size: 12.5px;
 }
 .map-item-note {

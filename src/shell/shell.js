@@ -4,13 +4,14 @@ import './shell.css'
 import { escapeHtml, formatBytes, formatCount } from '../core/format.js'
 import { debounce } from '../ui/el.js'
 import { toast } from '../ui/toast.js'
+import { icon } from '../ui/icons.js'
 import { renderFileTree, markActive } from './sidebar.js'
 import { setupThemes } from './theme.js'
 import { setupPwa } from './pwa.js'
 
 /**
  * @param {object} deps
- * @param {ReturnType<import('../core/app.js').createApp>} deps.app
+ * @param {ReturnType<typeof import('../core/app.js').createApp>} deps.app
  * @param {import('../ports/index.js').Panel[]} deps.panels
  * @param {import('../ports/index.js').FileSource[]} deps.sources
  * @param {() => Promise<import('../ports/index.js').FileEntry[]>} deps.listSamples
@@ -19,7 +20,7 @@ import { setupPwa } from './pwa.js'
  * @param {import('../ports/index.js').Clipboard} deps.clipboard
  */
 export function createShell({ app, panels, sources, listSamples, isSupported, prefs, clipboard }) {
-  const $ = id => document.getElementById(id)
+  const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id))
   const store = app.store
   const ctx = { store, app, clipboard, prefs }
   const tabs = panels.filter(p => p.slot === 'tab')
@@ -91,6 +92,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
   function renderHeader(state) {
     if (!['ready', 'document'].includes(state.status)) return
     $('fileTitle').textContent = state.entry.path
+    /** @type {Array<string | { icon: string, text: string }>} */
     const badges = [formatBytes(state.file.size)]
     const loadMore = $('loadMore')
     loadMore.hidden = true
@@ -102,7 +104,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
       badges.push(loaded < src.numRows ? `${formatCount(loaded)} of ${formatCount(src.numRows)} rows loaded` : `${formatCount(src.numRows)} rows`)
       if (state.long) badges.push(`${formatCount(state.rows.length)} rows after pivot`)
       badges.push(`${state.columns.length} columns`)
-      if (state.geo) badges.push(`🌍 ${state.geo.crs.label}`)
+      if (state.geo) badges.push({ icon: 'globe', text: state.geo.crs.label })
       if (state.long) badges.push(`pivoted from long format (${state.long.variables.length} variables)`)
       if (loaded < src.numRows) {
         loadMore.hidden = false
@@ -110,19 +112,29 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
         loadMore.textContent = `Load next ${formatCount(Math.min(app.pageRows, src.numRows - loaded))} rows`
       }
     }
-    $('fileBadges').innerHTML = badges.map(b => `<span class="badge">${escapeHtml(b)}</span>`).join('')
+    $('fileBadges').innerHTML = badges.map(b => (typeof b === 'string' ? `<span class="badge">${escapeHtml(b)}</span>` : `<span class="badge">${icon(b.icon, 12)} ${escapeHtml(b.text)}</span>`)).join('')
     const chip = $('filterChip')
     chip.hidden = !state.bboxFilter
     if (state.bboxFilter) $('filterChipText').textContent = `BBox filter: ${formatCount(state.view.length)} of ${formatCount(state.rows.length)} rows`
   }
 
   // ---- sidebar, header buttons --------------------------------------------------------
+  /** @type {(query: string) => void} */
   let filterTree = () => {}
+  let listed = [] // the files in the sidebar, for siblings (a shapefile's .dbf and .prj)
   const tree = $('fileTree')
+
+  /** The file next to `entry` with the same name and another extension, from the same list. */
+  const siblingOf = entry => ext => {
+    const want = `${entry.path.replace(/\.[^./]+$/, '')}.${ext}`.toLowerCase()
+    const hit = listed.find(f => f.path.toLowerCase() === want)
+    return hit ? hit.getFile() : Promise.resolve(null)
+  }
 
   function onFiles(files, folderName, openFirst = false) {
     const list = files.filter(f => !f.path.startsWith('.'))
-    $('folderName').textContent = folderName ? `📁 ${folderName}` : `${list.length} file${list.length === 1 ? '' : 's'}`
+    listed = list
+    $('folderName').innerHTML = folderName ? `${icon('folder', 13)} ${escapeHtml(folderName)}` : `${list.length} file${list.length === 1 ? '' : 's'}`
     $('fileSearch').hidden = list.length < 2
     $('fileSearch').value = ''
     filterTree = renderFileTree(tree, list, { onOpen: open, isSupported, activePath: store.get().entry?.path })
@@ -133,11 +145,11 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
 
   function open(entry) {
     markActive(tree, entry.path)
-    app.openEntry(entry)
+    app.openEntry({ ...entry, sibling: siblingOf(entry) })
   }
 
   $('fileSearch').oninput = debounce(e => filterTree(e.target.value), 100)
-  $('loadMore').onclick = async e => {
+  $('loadMore').onclick = async (/** @type {{ target: HTMLButtonElement }} */ e) => {
     e.target.disabled = true
     e.target.textContent = 'Loading…'
     try { await app.loadMore() } catch (err) { toast(`Could not read more rows: ${err.message}`) }
@@ -151,7 +163,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
   for (const s of sources) if (s.available()) s.start(onFiles)
   listSamples().then(samples => {
     if (!samples.length) return
-    for (const b of document.querySelectorAll('.try-samples')) {
+    for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.try-samples'))) {
       b.hidden = false
       b.onclick = () => onFiles(samples, 'samples', true)
     }

@@ -7,6 +7,8 @@
  * @property {string} path
  * @property {number} [size]
  * @property {() => Promise<File>} getFile
+ * @property {(ext: string) => Promise<File|null>} [sibling]  a file next to it with the same name and this
+ *           extension (a shapefile's .dbf, .prj), or null. Added by the shell from the list the entry came in.
  */
 
 /**
@@ -22,13 +24,18 @@
  * @typedef {object} Reader
  * @property {string} id
  * @property {(name: string) => boolean} accepts
- * @property {(file: File) => Promise<Source>} open
+ * @property {(file: File, opts?: ReaderOptions) => Promise<Source>} open
+ */
+
+/**
+ * @typedef {object} ReaderOptions
+ * @property {(ext: string) => Promise<File|null>} [sibling]  see FileEntry.sibling
  */
 
 /**
  * What a reader returns. Tables have rows read lazily; other files are a "document".
  * @typedef {object} Source
- * @property {string} kind            'parquet' | 'csv' | 'geojson' | 'json-rows' | 'document'
+ * @property {string} kind            'parquet' | 'csv' | 'geojson' | 'json-rows' | 'ndjson' | 'shapefile' | 'document'
  * @property {number} [numRows]
  * @property {import('../core/dataset.js').Column[]} [columns]
  * @property {(start: number, end: number) => Promise<object[]>} [readRows]
@@ -64,17 +71,22 @@
  * @property {string} id                         'map' | 'table' | 'charts' | 'overview' | 'record'
  * @property {string} title                      tab label
  * @property {'tab'|'drawer'} slot
- * @property {(state: object) => boolean} supports  shown only when true (for example: map needs geometry)
+ * @property {(state: AppState) => boolean} supports  shown only when true (for example: map needs geometry)
  * @property {(el: HTMLElement, ctx: PanelContext) => void} mount   once, builds its own DOM inside el
- * @property {(state: object, changes: Set<string>) => void} update called when visible and something it may need changed
+ * @property {(state: AppState, changes: Set<string>) => void|Promise<void>} update called when visible and something it may need changed
  * @property {() => void} [show]                 called when the panel becomes visible
+ */
+
+/**
+ * The store's state (core/app.js initialState).
+ * @typedef {ReturnType<typeof import('../core/app.js').initialState>} AppState
  */
 
 /**
  * What a panel gets: the store to read, the use cases to call, and the ports it may use.
  * @typedef {object} PanelContext
- * @property {ReturnType<import('../core/store.js').createStore>} store
- * @property {ReturnType<import('../core/app.js').createApp>} app
+ * @property {ReturnType<typeof import('../core/store.js').createStore>} store
+ * @property {ReturnType<typeof import('../core/app.js').createApp>} app
  * @property {Clipboard} clipboard
  * @property {Prefs} prefs
  */

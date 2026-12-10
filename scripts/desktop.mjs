@@ -2,11 +2,12 @@
 // fixed folder and creates a shortcut that opens it in its own browser window (--app mode).
 // No server runs: closing the window ends everything.
 //
-//   npm run desktop                     Windows / WSL: Edge (default); Linux: first Chromium-type browser found
+//   npm run desktop                     Windows / WSL: Edge (default); Linux: first Chromium-type browser found;
+//                                       macOS: an app in ~/Applications that opens Chrome, Edge, Brave or Chromium
 //   npm run desktop -- --browser=chrome use Chrome instead of Edge (Windows / WSL)
 //   npm run desktop -- --remove         remove the shortcuts and the copied files
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -107,10 +108,72 @@ function linux() {
   console.log(`BurnParquet installed in ${appDir}${browser ? ` (opens with ${browser})` : ' (no Chromium browser found: opens in the default browser)'}`)
 }
 
+// ---- macOS ---------------------------------------------------------------------------
+
+function macos() {
+  const appDir = join(homedir(), 'Library/Application Support/BurnParquet')
+  const bundle = join(homedir(), 'Applications/BurnParquet.app')
+  const alias = join(homedir(), 'Desktop/BurnParquet.app')
+  if (remove) {
+    for (const p of [alias, bundle, appDir]) rmSync(p, { recursive: true, force: true })
+    console.log('Removed', bundle, 'and', appDir)
+    return
+  }
+  mkdirSync(appDir, { recursive: true })
+  copyFileSync(HTML, join(appDir, 'burnparquet.html'))
+  const url = encodeURI(`file://${appDir}/burnparquet.html`)
+  // A tiny .app bundle whose executable is a shell script: the first Chromium-type browser it finds opens
+  // the file in its own window (--app); without one, the default browser opens it.
+  const contents = join(bundle, 'Contents')
+  rmSync(bundle, { recursive: true, force: true })
+  mkdirSync(join(contents, 'MacOS'), { recursive: true })
+  mkdirSync(join(contents, 'Resources'), { recursive: true })
+  const browsers = ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium']
+  const script = `#!/bin/sh
+# BurnParquet launcher, written by "npm run desktop". Opens the single-file app in its own window.
+URL='${url.replace(/'/g, "'\\''")}'
+for b in ${browsers.map(b => `"${b}"`).join(' ')}; do
+  if open -Ra "$b" 2>/dev/null; then exec open -na "$b" --args --app="$URL"; fi
+done
+exec open "$URL"
+`
+  const exe = join(contents, 'MacOS/BurnParquet')
+  writeFileSync(exe, script)
+  chmodSync(exe, 0o755)
+  let icon = ''
+  try {
+    // sips (part of macOS) turns the PNG into an .icns
+    execFileSync('sips', ['-s', 'format', 'icns', join(ROOT, 'public/icon-512.png'), '--out', join(contents, 'Resources/BurnParquet.icns')], { stdio: 'ignore' })
+    icon = '\n  <key>CFBundleIconFile</key><string>BurnParquet</string>'
+  } catch { /* no icon: Finder shows the generic app icon */ }
+  writeFileSync(join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>BurnParquet</string>
+  <key>CFBundleDisplayName</key><string>BurnParquet</string>
+  <key>CFBundleIdentifier</key><string>io.github.burnparquet.launcher</string>
+  <key>CFBundleExecutable</key><string>BurnParquet</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>${icon}
+  <key>LSUIElement</key><true/>
+</dict></plist>
+`)
+  if (existsSync(join(homedir(), 'Desktop'))) {
+    rmSync(alias, { recursive: true, force: true })
+    symlinkSync(bundle, alias)
+    console.log('  desktop:  ', alias)
+  }
+  console.log('BurnParquet installed:')
+  console.log('  app:      ', bundle, '(also in Launchpad and Spotlight)')
+  console.log('  file:     ', join(appDir, 'burnparquet.html'))
+  console.log('Run "npm run desktop" again after "npm run build" to update it.')
+}
+
 // ---- run -------------------------------------------------------------------------
 
 if (process.platform === 'win32' || isWsl) windows()
 else if (process.platform === 'linux') linux()
+else if (process.platform === 'darwin') macos()
 else {
   console.log(`Automatic shortcuts are not set up for ${process.platform}.`)
   console.log(`Open ${HTML} in Chrome or Edge, or create a shortcut that runs:\n  <browser> --app="file://${HTML}"`)

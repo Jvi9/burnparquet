@@ -49,3 +49,19 @@ test('WKT and hex WKB parse back to the same GeoJSON', async () => {
   assert.deepEqual(parseWkbHex('0101000020E6100000000000000000F03F0000000000000040'), { geometry: { type: 'Point', coordinates: [1, 2] }, srid: 4326 })
   assert.equal(parseWkbHex('deadbeef'), null)
 })
+
+test('parseGeometryText reads WKT, EWKT and hex WKB, one or one per line', async () => {
+  const { parseGeometryText, toWkbHex } = await import('../../src/core/wkt.js')
+  const poly = 'POLYGON((-70 -24, -68 -24, -68 -22, -70 -24))'
+  assert.equal(parseGeometryText(poly).shapes[0].geometry.type, 'Polygon')
+  assert.equal(parseGeometryText('SRID=32719;POINT(350000 7400000)').shapes[0].srid, 32719)
+  const hex = toWkbHex({ type: 'Point', coordinates: [1, 2] })
+  assert.deepEqual(parseGeometryText(`  0x${hex.toLowerCase()}\n`).shapes[0].geometry, { type: 'Point', coordinates: [1, 2] })
+  const many = parseGeometryText(`POINT(1 2)\n\nnot a shape\nLINESTRING(0 0, 1 1)`)
+  assert.equal(many.shapes.length, 2)
+  assert.deepEqual(many.bad, ['not a shape'])
+  // on one line (an <input> drops newlines): after each other, or hex separated by spaces or commas
+  assert.equal(parseGeometryText('POLYGON((0 0, 1 0, 1 1, 0 0)) POINT(1 2), SRID=4326;POINT(3 4)').shapes.length, 3)
+  assert.equal(parseGeometryText(`${hex} ${hex}, ${hex}`).shapes.length, 3)
+  assert.deepEqual(parseGeometryText('hello').shapes, [])
+})

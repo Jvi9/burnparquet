@@ -1,4 +1,7 @@
 // Basemaps that need no API key. Each keeps its attribution on the map.
+// "Simple world" is embedded (Natural Earth 1:110m, scripts/make-world.mjs), so it works offline and on
+// air-gapped machines; the map falls back to it when the tiles cannot be reached.
+import WORLD from './world-110m.json'
 const OSM = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
 
 const raster = (tiles, attribution, maxzoom = 19) => ({
@@ -26,10 +29,30 @@ export const BASEMAPS = [
     ),
   },
   {
+    id: 'world',
+    label: 'Simple world (works offline)',
+    style: {
+      version: 8,
+      sources: {
+        land: { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: WORLD.land } }, attribution: 'Made with <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a>' },
+        borders: { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: WORLD.borders } } },
+      },
+      layers: [
+        { id: 'ocean', type: 'background', paint: { 'background-color': '#dde6ed' } },
+        { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#f7f6f2' } },
+        { id: 'coast', type: 'line', source: 'land', paint: { 'line-color': '#b5c3cf', 'line-width': 0.6 } },
+        { id: 'borders', type: 'line', source: 'borders', paint: { 'line-color': '#c3c7cc', 'line-width': 0.6, 'line-dasharray': [3, 2] } },
+      ],
+    },
+  },
+  {
     id: 'blank',
     label: 'None (works offline)',
     style: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#e9ecef' } }] },
   },
 ]
 
+/** Used when the theme does not name one (--basemap in ui/tokens.css) and the user has not picked one. */
 export const DEFAULT_BASEMAP = 'positron'
+/** Used offline: needs nothing from the network. */
+export const OFFLINE_BASEMAP = 'world'

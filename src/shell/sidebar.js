@@ -1,6 +1,7 @@
 // The sidebar's file tree: a collapsible tree of the opened folder or files, with a filter box.
 import { escapeHtml, formatBytes } from '../core/format.js'
 import { el } from '../ui/el.js'
+import { icon } from '../ui/icons.js'
 
 /** Renders the tree; returns a function that filters it by text. */
 export function renderFileTree(root, files, { onOpen, isSupported, activePath }) {
@@ -18,7 +19,9 @@ export function renderFileTree(root, files, { onOpen, isSupported, activePath })
   const build = node => {
     const ul = el('ul')
     for (const [name, child] of [...node.dirs].sort((a, b) => a[0].localeCompare(b[0]))) {
-      ul.append(el('li', { class: 'dir' }, [el('details', { open: true }, [el('summary', { text: name }), build(child)])]))
+      const summary = el('summary')
+      summary.innerHTML = `${icon('folder', 13)} ${escapeHtml(name)}`
+      ul.append(el('li', { class: 'dir' }, [el('details', { open: true }, [summary, build(child)])]))
     }
     for (const f of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
       const supported = isSupported(f.name)

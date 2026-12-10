@@ -3,6 +3,8 @@
 //           typing and filtering; basemap switcher; colour by a numeric column; the selected feature,
 //           with its geometry copied as WKT or WKB (hex) in WGS84 or the file's CRS. Files with several
 //           items show one feature per item at its latest row, coloured like the item's chart line.
+//           A paste bar draws WKT / EWKT / hex WKB shapes on top (lon/lat or the file's CRS); they stay
+//           while the app is open, across files and basemaps, and are never saved.
 // Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON).
 // Listens:  dataset, rows, view, bbox, shape, selection, theme.
 // Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn).
@@ -12,15 +14,16 @@ import { mapCoordinates, geometrySummary } from '../../core/geo.js'
 import { toWkt, toWkbHex } from '../../core/wkt.js'
 import { itemKey, itemName } from '../../core/shape.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
+import { icon } from '../../ui/icons.js'
 
 const TEMPLATE = `
   <div class="map-wrap">
     <div id="map"></div>
     <div class="map-toolbar">
-      <button id="fitData" title="Zoom to the data">⤢ Fit to data</button>
-      <button id="drawBbox" title="Drag a rectangle on the map">▭ Draw bbox</button>
+      <button id="fitData" title="Zoom to the data">${icon('fit')}<span class="label">Fit to data</span></button>
+      <button id="drawBbox" title="Drag a rectangle on the map">${icon('bbox')}<span class="label">Draw bbox</span></button>
       <span class="goto-wrap">
-        <button id="gotoBboxToggle" title="Type a bbox to zoom to">⌖ Go to bbox</button>
+        <button id="gotoBboxToggle" title="Type a bbox to zoom to">${icon('target')}<span class="label">Go to bbox</span></button>
         <form id="gotoBboxForm" class="map-card goto" hidden>
           <label>minx, miny, maxx, maxy
             <input id="gotoBboxInput" placeholder="-70.5, -24.2, -68.1, -22.0" autocomplete="off">
@@ -33,11 +36,18 @@ const TEMPLATE = `
       </span>
       <label>Colour by <select id="colorBySelect"></select></label>
       <label>Basemap <select id="basemapSelect"></select></label>
+      <form id="pasteBar" class="paste-bar" autocomplete="off">
+        <span class="paste-icon" title="Draw a shape from text">${icon('shape')}</span>
+        <textarea id="pasteInput" rows="1" spellcheck="false" title="Enter adds to the map · Shift+Enter starts a new line" placeholder="Paste WKT, EWKT or WKB hex, one or several: POLYGON((-70 -24, -68 -24, -68 -22, -70 -24)) POINT(-69 -23)"></textarea>
+        <select id="pasteCrs" title="Coordinates of the pasted shape (EWKT / EWKB SRID wins)"></select>
+        <button type="submit" class="primary">${icon('plus')}<span class="label">Add to map</span></button>
+        <div id="pasteList" class="paste-list" hidden></div>
+      </form>
     </div>
     <div id="bboxPanel" class="map-card bbox" hidden>
       <h4>Bounding box</h4>
-      <div class="bbox-row"><span class="label">WGS84</span><code id="bboxWgs84"></code><button id="bboxCopyWgs" title="Copy">⧉</button></div>
-      <div class="bbox-row" id="bboxNativeRow" hidden><span class="label"></span><code id="bboxNative"></code><button id="bboxCopyNative" title="Copy">⧉</button></div>
+      <div class="bbox-row"><span class="label">WGS84</span><code id="bboxWgs84"></code><button id="bboxCopyWgs" title="Copy">${icon('copy', 12)}</button></div>
+      <div class="bbox-row" id="bboxNativeRow" hidden><span class="label"></span><code id="bboxNative"></code><button id="bboxCopyNative" title="Copy">${icon('copy', 12)}</button></div>
       <label class="check"><input type="checkbox" id="bboxFilter"> Only show rows inside</label>
       <div class="row">
         <button id="bboxCopyWkt">Copy WKT</button>
@@ -47,7 +57,7 @@ const TEMPLATE = `
       </div>
     </div>
     <div id="featurePanel" class="map-card feature" hidden>
-      <div class="feature-head"><h4 id="featureTitle"></h4><button id="featureClose" title="Clear the selection">✕</button></div>
+      <div class="feature-head"><h4 id="featureTitle"></h4><button id="featureClose" title="Clear the selection">${icon('close', 12)}</button></div>
       <div id="featureSummary" class="feature-summary"></div>
       <div class="row">
         <select id="featureCrs" title="Coordinates to copy"></select>

@@ -1,11 +1,13 @@
 // The map's MapLibre part (heavy, loaded only when a file has geometry): data layer, linked selection,
-// cursor coordinates, bbox drawing, basemaps, colour by column.
+// cursor coordinates, bbox drawing, basemaps (the theme's, the user's pick, or the embedded world when
+// offline), colour by column, and shapes pasted as WKT / WKB.
 import { Map as MlMap, NavigationControl, ScaleControl, AttributionControl, setWorkerUrl } from 'maplibre-gl'
 import workerCode from 'virtual:maplibre-worker'
-import { BASEMAPS, DEFAULT_BASEMAP } from './basemaps.js'
-import { toWkbHex } from '../../core/wkt.js'
-import { bboxToWkt, parseBbox, transformBbox, isLonLatBbox } from '../../core/geo.js'
-import { formatNumber } from '../../core/format.js'
+import { BASEMAPS, DEFAULT_BASEMAP, OFFLINE_BASEMAP } from './basemaps.js'
+import { toWkbHex, parseGeometryText } from '../../core/wkt.js'
+import { bboxToWkt, parseBbox, transformBbox, isLonLatBbox, geometryBbox, mapCoordinates, unionBbox } from '../../core/geo.js'
+import { escapeHtml, formatNumber } from '../../core/format.js'
+import { icon } from '../../ui/icons.js'
 import { toast } from '../../ui/toast.js'
 import { cssVar } from '../../ui/tokens.js'
 import { getPalette, ROLES, rampColors } from '../../ui/palettes.js'
@@ -30,7 +32,8 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     fit: $('fitData'), draw: $('drawBbox'), goto: $('gotoBboxToggle'), gotoForm: $('gotoBboxForm'),
     gotoInput: $('gotoBboxInput'), gotoCrs: $('gotoBboxCrs'), coords: $('cursorCoords'),
     bboxPanel: $('bboxPanel'), bboxWgs: $('bboxWgs84'), bboxNative: $('bboxNative'), bboxNativeRow: $('bboxNativeRow'),
-    bboxFilter: $('bboxFilter'), mapNote: $('mapNote'),
+    bboxFilter: $('bboxFilter'), mapNote: $('mapNote'), toolbar: root.querySelector('.map-toolbar'),
+    pasteForm: $('pasteBar'), pasteInput: $('pasteInput'), pasteCrs: $('pasteCrs'), pasteList: $('pasteList'),
   }
 
   let map = null
@@ -42,8 +45,13 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   let drawing = null
   let pendingFit = false // fit once the map exists and its style has loaded
   let pendingFly = null // row to fly to once the (hidden) map is shown
-  let basemapId = prefs.get('basemap') || DEFAULT_BASEMAP
-  if (!BASEMAPS.some(b => b.id === basemapId)) basemapId = DEFAULT_BASEMAP
+  let pasted = [] // [{ id, name, geometry (lon/lat), bbox, color }]: kept across files while the app is open
+  let pastedCount = 0
+  const known = id => BASEMAPS.some(b => b.id === id)
+  /** The user's own pick, or null to follow the theme. */
+  const pickedBasemap = () => (known(prefs.get('basemap')) ? prefs.get('basemap') : null)
+  const themeBasemap = () => (known(cssVar('--basemap')) ? cssVar('--basemap') : DEFAULT_BASEMAP)
+  let basemapId = pickedBasemap() ?? (navigator.onLine === false ? OFFLINE_BASEMAP : themeBasemap())
 
   for (const b of BASEMAPS) ui.basemap.add(new Option(b.label, b.id, false, b.id === basemapId))
 
@@ -55,7 +63,6 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       center: [0, 20],
       zoom: 1.5,
       attributionControl: false,
-      preserveDrawingBuffer: false,
     })
     map.addControl(new NavigationControl({ visualizePitch: false }), 'top-right')
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
@@ -63,9 +70,9 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     map.on('style.load', addDataLayers)
     map.on('error', e => {
       // Tile/style errors when offline should not break the app; fall back to the blank basemap once.
-      if (e?.error?.message && /style|fetch|Failed/i.test(e.error.message) && basemapId !== 'blank' && !navigator.onLine) {
-        setBasemap('blank', { remember: false })
-        toast('Offline: switched to the blank basemap')
+      if (e?.error?.message && /style|fetch|Failed/i.test(e.error.message) && !['blank', OFFLINE_BASEMAP].includes(basemapId) && !navigator.onLine) {
+        setBasemap(OFFLINE_BASEMAP, { remember: false })
+        toast('Offline: switched to the Simple world basemap')
       }
     })
     map.on('mousemove', onMouseMove)
@@ -78,6 +85,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     }
   }
 
+  /** @returns {any} a MapLibre style (URL or object) */
   function styleFor(id) {
     return (BASEMAPS.find(b => b.id === id) ?? BASEMAPS[0]).style
   }
@@ -138,6 +146,13 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
         'circle-stroke-color': '#ffffff', 'circle-stroke-width': 0.8, 'circle-opacity': 0.9,
       },
     })
+    if (!map.getSource('pasted')) map.addSource('pasted', { type: 'geojson', data: EMPTY })
+    map.addLayer({ id: 'paste-fill', type: 'fill', source: 'pasted', filter: POLY, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.18 } })
+    map.addLayer({ id: 'paste-line', type: 'line', source: 'pasted', filter: ['any', POLY, LINE], paint: { 'line-color': ['get', 'color'], 'line-width': 2.2 } })
+    map.addLayer({
+      id: 'paste-point', type: 'circle', source: 'pasted', filter: POINT,
+      paint: { 'circle-color': ['get', 'color'], 'circle-radius': 6, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 },
+    })
     map.addLayer({ id: 'sel-fill', type: 'fill', source: 'data', filter: ['all', POLY, selFilter], paint: { 'fill-color': selectColor(), 'fill-opacity': 0.45 } })
     map.addLayer({ id: 'sel-line', type: 'line', source: 'data', filter: ['all', ['any', POLY, LINE], selFilter], paint: { 'line-color': selectColor(), 'line-width': 3.5 } })
     map.addLayer({
@@ -148,6 +163,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     map.addLayer({ id: 'bbox-line', type: 'line', source: 'bbox', paint: { 'line-color': selectColor(), 'line-width': 2, 'line-dasharray': [3, 2] } })
     pushData()
     pushBbox()
+    pushPasted()
     if (pendingFit && layer?.extent) { pendingFit = false; fitTo(layer.extent) }
   }
 
@@ -168,6 +184,8 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   }
 
   function refreshTheme() {
+    // Follow the theme's basemap unless the user picked one.
+    if (!pickedBasemap() && navigator.onLine !== false && themeBasemap() !== basemapId) setBasemap(themeBasemap(), { remember: false })
     if (!map?.getLayer('sel-fill')) return
     refreshColors()
     map.setPaintProperty('sel-fill', 'fill-color', selectColor())
@@ -278,7 +296,71 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     const { offsetWidth: w, offsetHeight: h } = ui.container
     const scale = Math.min(1, w / 600, h / 400)
     const legend = ui.legend.hidden ? 0 : ui.legend.offsetWidth + 20 // keeps data out from under the legend
-    return { top: 80 * scale, bottom: 96 * scale, left: 40 * scale, right: Math.max(60, legend) * scale }
+    const top = Math.min(h / 3, ui.toolbar.offsetHeight + 30)
+    return { top, bottom: 96 * scale, left: 40 * scale, right: Math.max(60, legend) * scale }
+  }
+
+  // ---- pasted shapes (WKT / WKB) -----------------------------------------------
+
+  const LONLAT_SRIDS = new Set([4326, 4258, 4269, 4979])
+  const projected = () => !!layer && !layer.projection.identity
+
+  /** Which coordinates a pasted shape is in: the SRID decides when there is one, else the select. */
+  function pastedCrs(srid) {
+    if (srid === null || srid === undefined) return ui.pasteCrs.value === 'native' && projected() ? 'native' : 'wgs84'
+    if (LONLAT_SRIDS.has(srid)) return 'wgs84'
+    if (projected() && layer.crs.code === `EPSG:${srid}`) return 'native'
+    return null
+  }
+
+  function pushPasted() {
+    map?.getSource('pasted')?.setData({
+      type: 'FeatureCollection',
+      features: pasted.map(p => ({ type: 'Feature', id: p.id, properties: { color: p.color, name: p.name }, geometry: p.geometry })),
+    })
+  }
+
+  function renderPasteList() {
+    ui.pasteList.hidden = !pasted.length
+    ui.pasteList.innerHTML = pasted.map(p => `<span class="paste-chip"><span class="swatch" style="background:${p.color}"></span><button type="button" class="zoom" data-zoom="${p.id}" title="Zoom to it">${escapeHtml(p.name)}</button><button type="button" data-remove="${p.id}" title="Remove">${icon('close', 11)}</button></span>`).join('')
+      + (pasted.length > 1 ? '<button type="button" class="link" data-clear>Remove all</button>' : '')
+  }
+
+  function addPasted(text) {
+    const { shapes, bad } = parseGeometryText(text)
+    if (!shapes.length) { toast('That is not WKT or WKB hex. Try POINT(lon lat) or POLYGON((…)).'); return }
+    const colors = getPalette(ROLES.categories, 5)
+    const problems = []
+    let added = null
+    for (const s of shapes) {
+      const crs = pastedCrs(s.srid)
+      if (!crs) { problems.push(`SRID ${s.srid} is neither lon/lat nor the file's CRS${projected() ? ` (${layer.crs.code ?? layer.crs.label})` : ''}`); continue }
+      let g = s.geometry
+      if (crs === 'native') {
+        try { g = mapCoordinates(g, layer.projection.forward) } catch { problems.push('could not reproject from the file CRS'); continue }
+      }
+      const b = geometryBbox(g)
+      if (!b) { problems.push(`${g.type} EMPTY has nothing to draw`); continue }
+      if (!isLonLatBbox(b)) { problems.push(projected() ? 'coordinates are not lon/lat: pick the file CRS next to the box' : 'coordinates are not lon/lat'); continue }
+      pastedCount++
+      pasted.push({ id: pastedCount, name: `${g.type} ${pastedCount}`, geometry: g, bbox: b, color: colors[(pastedCount - 1) % colors.length] })
+      added = added ? unionBbox(added, b) : b
+    }
+    if (bad.length) problems.push(`not WKT or WKB: ${bad.map(b => `“${b}”`).join(', ')}`)
+    if (problems.length) toast(`Not drawn: ${problems.join('; ')}`, { timeout: 6000 })
+    if (!added) return
+    ensureMap()
+    pushPasted()
+    renderPasteList()
+    ui.pasteInput.value = ''
+    ui.pasteInput.rows = 1
+    if (ui.container.offsetWidth) fitTo(added)
+  }
+
+  function removePasted(id) {
+    pasted = id === null ? [] : pasted.filter(p => p.id !== id)
+    pushPasted()
+    renderPasteList()
   }
 
   function fitTo(b) {
@@ -314,6 +396,19 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     setBbox(b, { zoom: true })
     ui.gotoForm.hidden = true
   }
+  ui.pasteForm.onsubmit = e => { e.preventDefault(); addPasted(ui.pasteInput.value) }
+  ui.pasteInput.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addPasted(ui.pasteInput.value) } }
+  // One row, growing to four when several lines are pasted.
+  ui.pasteInput.oninput = () => { ui.pasteInput.rows = Math.min(4, Math.max(1, ui.pasteInput.value.split('\n').length)) }
+  ui.pasteList.onclick = e => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.zoom) fitTo(pasted.find(p => p.id === Number(b.dataset.zoom))?.bbox)
+    else if (b.dataset.remove) removePasted(Number(b.dataset.remove))
+    else if ('clear' in b.dataset) removePasted(null)
+  }
+  // The cards under the toolbar move down when the paste bar wraps or lists shapes.
+  new ResizeObserver(() => root.querySelector('.map-wrap')?.style.setProperty('--toolbar-h', `${ui.toolbar.offsetHeight}px`)).observe(ui.toolbar)
   ui.coords.onclick = () => ui.coords.dataset.lonlat && copyText(ui.coords.dataset.lonlat, 'Coordinates copied')
   ui.bboxFilter.onchange = () => onBboxChange(bbox, ui.bboxFilter.checked)
   $('bboxCopyWgs').onclick = () => copyText(fmtBbox(bbox, 6), 'BBox copied')
@@ -361,8 +456,13 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       ui.colorBy.replaceChildren(new Option('Single colour', ''), ...itemOption, ...(layer?.numericColumns ?? []).map(c => new Option(c, c)))
       ui.colorBy.value = keep
       ui.colorBy.dispatchEvent(new Event('change'))
-      ui.gotoCrs.replaceChildren(new Option('lon/lat (WGS84)', 'wgs84'))
-      if (layer && !layer.projection.identity) ui.gotoCrs.add(new Option(`${layer.crs.code ?? 'File CRS'} (file)`, 'native'))
+      for (const sel of [ui.gotoCrs, ui.pasteCrs]) {
+        const keep = sel.value
+        sel.replaceChildren(new Option('lon/lat (WGS84)', 'wgs84'))
+        if (projected()) sel.add(new Option(`${layer.crs.code ?? 'File CRS'} (file)`, 'native'))
+        sel.value = keep === 'native' && projected() ? 'native' : 'wgs84'
+      }
+      ui.pasteCrs.hidden = !projected()
       ui.mapNote.hidden = true
       ui.itemNote.hidden = !layer?.itemNote
       ui.itemNote.textContent = layer?.itemNote ?? ''

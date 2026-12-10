@@ -5,6 +5,7 @@
 // Sends:    nothing (Copy JSON uses the clipboard port).
 import './record.css'
 import { highlightJson, toPlain } from './json-highlight.js'
+import { icon } from '../../ui/icons.js'
 
 /** @returns {import('../../ports/index.js').Panel} */
 export function createRecordPanel() {
@@ -30,13 +31,14 @@ export function createRecordPanel() {
       el.innerHTML = `
         <header>
           <h3 id="recordTitle">Record</h3>
-          <div><button id="copyJson">Copy JSON</button> <button id="closeRecord" title="Close">✕</button></div>
+          <div><button id="copyJson">Copy JSON</button> <button id="closeRecord" title="Close">${icon('close', 12)}</button></div>
         </header>
         <pre id="jsonViewer"></pre>`
       title = el.querySelector('#recordTitle')
       viewer = el.querySelector('#jsonViewer')
-      el.querySelector('#copyJson').onclick = () => ctx.clipboard.copy(copyValue, 'Copied')
-      el.querySelector('#closeRecord').onclick = () => { el.hidden = true }
+      const button = id => /** @type {HTMLElement} */ (el.querySelector(`#${id}`))
+      button('copyJson').onclick = () => ctx.clipboard.copy(copyValue, 'Copied')
+      button('closeRecord').onclick = () => { el.hidden = true }
     },
     update(state, changes) {
       if (state.status === 'document' && (changes.has('dataset') || changes.has('status'))) {

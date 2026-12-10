@@ -9,6 +9,9 @@ const LONLAT = new Set(['OGC:CRS84', 'EPSG:4326', 'OGC:CRS83', 'EPSG:4269', 'EPS
  * @property {object|null} def     PROJJSON when the file carries it
  * @property {boolean} geographic  coordinates are lon/lat (no projection needed)
  * @property {boolean} unknown     the file says it does not know
+ *
+ * On a column, `crs` may be: missing (lon/lat), a PROJJSON object or string, an "AUTH:CODE" / "srid:N" /
+ * "projjson:key" string, WKT (a shapefile's .prj), or { unknown: 'why' } when the reader knows it is unknown.
  */
 
 /**
@@ -16,6 +19,7 @@ const LONLAT = new Set(['OGC:CRS84', 'EPSG:4326', 'OGC:CRS83', 'EPSG:4269', 'EPS
  * keep it as a string on the logical type. A missing CRS means OGC:CRS84 (lon/lat WGS84) in both
  * specs; an explicit null means unknown.
  */
+/** @param {{ name: string, crs?: any }} column  @param {{ geoMeta?: any, kv?: any }} [meta] */
 export function resolveCrs(column, { geoMeta, kv } = {}) {
   const entry = geoMeta?.columns?.[column.name]
   if (entry) {
@@ -25,8 +29,10 @@ export function resolveCrs(column, { geoMeta, kv } = {}) {
   }
   const crs = column.crs
   if (crs === undefined || crs === null || crs === '') return lonlat('OGC:CRS84')
+  if (typeof crs === 'object' && typeof crs.unknown === 'string') return unknown(crs.unknown)
   if (typeof crs !== 'string') return fromProjjson(crs)
   const s = crs.trim()
+  if (WKT.test(s)) return fromWkt(s)
   if (s.startsWith('{')) {
     try { return fromProjjson(JSON.parse(s)) } catch { return unknown(s) }
   }
@@ -60,6 +66,24 @@ function fromProjjson(pj) {
   const geographic = pj?.type === 'GeographicCRS' || pj?.type === 'GeodeticCRS'
   if (geographic) return { code, label, def: null, geographic: true, unknown: false }
   return { code, label, def: pj, geographic: false, unknown: false }
+}
+
+const WKT = /^(PROJCS|GEOGCS|GEOCCS|COMPD_CS|PROJCRS|GEOGCRS|GEODCRS|BOUNDCRS|COMPOUNDCRS)\s*\[/i
+
+/** WKT (1 or 2, ESRI flavour too): the name, the EPSG code when it says so, and the WKT itself for proj4. */
+export function fromWkt(wkt) {
+  const name = /^\w+\s*\[\s*"([^"]*)"/.exec(wkt)?.[1] ?? 'WKT'
+  // The CRS's own code is the last AUTHORITY / ID in WKT1 / WKT2; ESRI WKT has none, but UTM names are regular.
+  const ids = [...wkt.matchAll(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(\d+)"?\s*\]/gi)]
+  let code = ids.length ? `EPSG:${ids.at(-1)[1]}` : null
+  const utm = /^WGS_1984_UTM_Zone_(\d{1,2})([NS])$/i.exec(name)
+  if (!code && utm) code = `EPSG:${(utm[2].toUpperCase() === 'N' ? 32600 : 32700) + Number(utm[1])}`
+  if (/^(GEOGCS|GEOGCRS|GEODCRS)/i.test(wkt)) {
+    // Shapefiles and GeoParquet keep x = longitude whatever the axis order says.
+    if (!code || LONLAT.has(code)) return { ...lonlat(code ?? 'OGC:CRS84'), label: name.replace(/_/g, ' ') }
+    return { code, label: `${name} · ${code}`, def: null, geographic: true, unknown: false }
+  }
+  return { code, label: [name.replace(/_/g, ' '), code].filter(Boolean).join(' · '), def: wkt, geographic: false, unknown: false }
 }
 
 /** proj4 definition strings for codes that need no lookup (UTM WGS84 zones, Web Mercator). */

@@ -13,7 +13,7 @@ export function createProj4Projection({ fetchDefinition = lookupEpsg } = {}) {
       if (!def && crs.code) def = await fetchDefinition(crs.code)
       if (!def) return null
       try {
-        const converter = proj4(def, 'EPSG:4326')
+        const converter = proj4(/** @type {string} */ (def), 'EPSG:4326') // a proj4 string, WKT or PROJJSON
         return { identity: false, forward: p => converter.forward(p), inverse: p => converter.inverse(p) }
       } catch {
         return null

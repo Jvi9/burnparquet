@@ -7,6 +7,9 @@
 export const PALETTES = {
   matte_1: { kind: 'qualitative', use: 'graphs (default)', colors: ['#177e89', '#084c61', '#db3a34', '#ffc857', '#323031'] },
   matte_2: { kind: 'qualitative', use: 'map categories (default)', colors: ['#e4572e', '#29335c', '#f3a712', '#a8c686', '#669bbc'] },
+  // The hues of matte_1 and matte_2 in one order chosen so that the first 3, 4, … 8 colours are as far apart
+  // as possible (matte_1 starts with two teals, which made the first two items of a file look alike).
+  matte_series: { kind: 'qualitative', use: 'chart lines and items (default)', colors: ['#177e89', '#db3a34', '#a8c686', '#323031', '#f3a712', '#669bbc', '#ffc857', '#084c61', '#29335c', '#e4572e'] },
   greens_sage: { kind: 'sequential', use: 'vegetation, land', colors: ['#cad2c5', '#84a98c', '#52796f', '#354f52', '#2f3e46'] },
   browns: { kind: 'sequential', use: 'terrain, elevation', colors: ['#ddd78d', '#dcbf85', '#8b635c', '#60594d', '#93a29b'] },
   water_blues_10: { kind: 'sequential', use: 'water', colors: ['#e3f2fd', '#bbdefb', '#90caf9', '#64b5f6', '#42a5f5', '#2196f3', '#1e88e5', '#1976d2', '#1565c0', '#0d47a1'] },
@@ -24,7 +27,7 @@ export const PALETTES = {
 
 /** Which palette to use for what. Change here, not in the features. */
 export const ROLES = {
-  series: 'matte_1', // chart lines, items
+  series: 'matte_series', // chart lines, items (one colour per item in charts, map and overview)
   categories: 'matte_2', // map categories, KML overlays
   sequential: 'matte_spectral', // colour by a value
   water: 'water_spectral', // colour by a value whose column looks water-related
@@ -39,6 +42,7 @@ export const DASHES = [[], [6, 4], [2, 3], [8, 3, 2, 3], [12, 4, 2, 4]]
 const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
 const rgb2hex = rgb => `#${rgb.map(v => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')}`
 
+/** @param {number[]} rgb */
 function rgb2hsl([r, g, b]) {
   const max = Math.max(r, g, b), min = Math.min(r, g, b)
   const l = (max + min) / 2
@@ -49,6 +53,7 @@ function rgb2hsl([r, g, b]) {
   return [h * 60, s, l]
 }
 
+/** @param {number[]} hsl */
 function hsl2rgb([h, s, l]) {
   const k = n => (n + h / 30) % 12
   const a = s * Math.min(l, 1 - l)
@@ -57,6 +62,7 @@ function hsl2rgb([h, s, l]) {
 }
 
 /** Keeps a colour matte, like dmsk-knife: saturation ≤ 0.45, lightness 0.28–0.72. */
+/** @param {number[]} hsl */
 function matte([h, s, l]) {
   return [((h % 360) + 360) % 360, Math.min(s, 0.45), Math.min(0.72, Math.max(0.28, l))]
 }

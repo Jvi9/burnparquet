@@ -78,6 +78,7 @@ export function bboxToWkt([minx, miny, maxx, maxy]) {
 }
 
 /** Bbox in another CRS: projects the corners and edge midpoints and takes their extent. */
+/** @param {number[]} bbox  @param {(p: number[]) => number[]} fn */
 export function transformBbox([minx, miny, maxx, maxy], fn) {
   const pts = []
   for (let i = 0; i <= 4; i++) {

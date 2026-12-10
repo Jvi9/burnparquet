@@ -17,7 +17,7 @@
 #sidebar button.primary { background: var(--primary); border-color: var(--primary); color: #fff; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
 #sidebar button.primary:hover { background: var(--primary-hover); }
 .brand { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
-.brand .logo { font-size: 26px; }
+.brand .logo { width: 30px; height: 30px; border-radius: 7px; flex: none; }
 .brand strong { display: block; font-size: 16px; letter-spacing: 0.2px; }
 .brand small { color: var(--side-muted); font-size: 11px; }
 .open-buttons { display: flex; gap: 8px; }
@@ -39,7 +39,7 @@
 #fileTree ul { list-style: none; margin: 0; padding-left: 12px; }
 #fileTree > ul { padding-left: 0; }
 #fileTree summary { cursor: pointer; padding: 3px 4px; color: var(--side-muted); user-select: none; }
-#fileTree summary::before { content: '📁 '; }
+#fileTree summary .icon { color: var(--side-muted); }
 #sidebar #fileTree button.file {
   display: flex;
   width: 100%;
@@ -74,7 +74,8 @@
 /* ---- main ---- */
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #welcome { max-width: 640px; margin: 12vh auto 0; padding: 0 24px; }
-#welcome h1 { font-size: 32px; margin: 0 0 12px; }
+#welcome h1 { font-size: 32px; margin: 0 0 12px; display: flex; align-items: center; gap: 12px; }
+#welcome h1 .logo { border-radius: 9px; }
 #welcome p { color: var(--muted); font-size: 15px; }
 #welcome li { margin: 6px 0; }
 #welcome code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }

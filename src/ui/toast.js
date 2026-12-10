@@ -11,6 +11,10 @@ function ensureBox() {
   return box
 }
 
+/**
+ * @param {string} message
+ * @param {{ action?: string, onAction?: () => void, timeout?: number }} [opts]  timeout 0 keeps it open
+ */
 export function toast(message, { action, onAction, timeout = 3500 } = {}) {
   const b = ensureBox()
   b.replaceChildren(el('span', { text: message }))
