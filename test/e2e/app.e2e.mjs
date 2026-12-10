@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
+import { readFileSync } from 'node:fs'
 import { writeShp, writeDbf, square } from '../helpers/shapefile-writer.mjs'
 
 const ROOT = resolve(import.meta.dirname, '../..')
@@ -194,6 +195,67 @@ test('a shapefile with its .dbf and .prj opens on the map, reprojected', async (
   assert.equal(await state(() => window.burnparquet.state.rows[0].name), 'North')
   const lon = await state(() => window.burnparquet.state.geo.extent[0])
   assert.ok(lon > -69 && lon < -68, `lon ${lon}`)
+})
+
+test('a typed filter narrows the rows; a typo says which column is unknown', async () => {
+  await open('soil_sensors_multi.parquet')
+  await page.fill('#filterInput', 'battery > 3.6 and temperatur > 20')
+  await page.press('#filterInput', 'Enter')
+  assert.match(await page.textContent('#filterError'), /temperatur/)
+  await page.fill('#filterInput', 'battery > 3.6')
+  await page.press('#filterInput', 'Enter')
+  const view = await state(() => window.burnparquet.state.view.length)
+  assert.ok(view > 0 && view < 961, `view ${view}`)
+  assert.match(await page.textContent('#filterChips'), /battery > 3\.6/)
+})
+
+test('export saves the filtered rows as Parquet that opens again', async () => {
+  const view = await state(() => window.burnparquet.state.view.length)
+  await page.click('#exportMenu summary')
+  const labels = await page.$$eval('#exportList button b', bs => bs.map(b => b.textContent))
+  assert.deepEqual(labels, ['CSV', 'GeoJSON', 'Parquet'])
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#exportList button[data-export="parquet"]')])
+  assert.equal(download.suggestedFilename(), 'soil_sensors_multi-filtered.parquet')
+  const path = await download.path()
+  const { openParquet } = await import('../../src/adapters/readers/parquet.js')
+  const src = await openParquet(new Blob([readFileSync(path)]))
+  assert.equal(src.numRows, view)
+  await page.click('#filterChips button[data-clear="text"]')
+})
+
+test('data checks and the By period tab', async () => {
+  await page.click('#tab-overview')
+  assert.match(await page.textContent('#checksBox'), /Pulse-0005 stopped reporting/)
+  await page.click('#tab-summary')
+  await page.waitForSelector('.sum-table tbody tr')
+  assert.match(await page.textContent('.sum-controls'), /Automatic \(day\)/)
+  const rows = await page.$$eval('.sum-table tbody tr', trs => trs.length)
+  assert.ok(rows >= 6 * 7, `rows ${rows}`)
+})
+
+test('a Parquet file opens from a web address with range requests', async () => {
+  const bytes = readFileSync(sample('wells_points_wgs84.parquet'))
+  const seen = []
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range, content-length, accept-ranges' }
+  await page.route('https://data.example/**', route => {
+    const req = route.request()
+    const range = req.headers().range
+    seen.push(`${req.method()} ${range ?? ''}`.trim())
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    if (req.method() === 'HEAD') return route.fulfill({ status: 200, headers: { ...cors, 'content-length': String(bytes.length), 'accept-ranges': 'bytes' } })
+    if (range) {
+      const [a, b] = range.slice(6).split('-').map(Number)
+      return route.fulfill({ status: 206, headers: { ...cors, 'content-range': `bytes ${a}-${b}/${bytes.length}` }, body: bytes.subarray(a, b + 1) })
+    }
+    return route.fulfill({ status: 200, headers: cors, body: bytes })
+  })
+  await page.fill('#urlForm input', 'https://data.example/files/wells_points_wgs84.parquet')
+  await page.press('#urlForm input', 'Enter')
+  await page.waitForFunction(() => window.burnparquet.state.file?.name === 'wells_points_wgs84.parquet' && window.burnparquet.state.status === 'ready', null, { timeout: 15000 })
+  assert.equal(await state(() => window.burnparquet.state.rows.length), 1500)
+  assert.ok(seen.some(s => s.startsWith('GET bytes=')), seen.join(' | '))
+  assert.ok(!seen.includes('GET'), 'never the whole file')
+  await page.unroute('https://data.example/**')
 })
 
 test('JSON documents open in the record view', async () => {

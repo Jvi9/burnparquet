@@ -1,5 +1,6 @@
-// ReaderPort for CSV and TSV. The whole file is parsed in memory (CSV has no index to read lazily),
-// then served in pages like Parquet.
+// ReaderPort for CSV and TSV. The file is read as a stream and split into fields chunk by chunk (the
+// whole text is never held as one string); each page of rows is typed only when it is read.
+// CSV has no index, so every line is still read once on open, to count the rows and type the columns.
 //   delimiter  sniffed from the first lines: , ; tab |
 //   types      per column from its first 2,000 non-empty values, wherever they are in the file (n/a, NA,
 //              NaN, null, none and - count as empty): numbers (also "3,5" when the delimiter is ;),
@@ -14,8 +15,38 @@ export const csvReader = {
   id: 'csv',
   accepts: name => /\.(csv|tsv)$/i.test(name),
   async open(file) {
-    return csvSource(await file.text(), file.name)
+    if (typeof file.stream !== 'function' || typeof TextDecoderStream !== 'function') return csvSource(await file.text(), file.name)
+    return csvSourceFromStream(file.stream().pipeThrough(new TextDecoderStream()), file.name)
   },
+}
+
+/** Lines enough to pick the delimiter: the first chunk is held back until it has these. */
+const SNIFF_CHARS = 64 * 1024
+
+/**
+ * Builds a table Source from a stream of text, parsing as the chunks arrive.
+ * @param {ReadableStream<string>} stream
+ */
+export async function csvSourceFromStream(stream, name = 'data.csv') {
+  const reader = stream.getReader()
+  let head = ''
+  let parser = null
+  const table = []
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (!parser) {
+      if (!done) head += value
+      if (!done && head.length < SNIFF_CHARS && (head.match(/\n/g)?.length ?? 0) < 6) continue
+      parser = createCsvParser(/\.tsv$/i.test(name) ? '\t' : sniffDelimiter(head))
+      for (const r of parser.push(head)) table.push(r)
+      head = null
+    } else if (!done) {
+      for (const r of parser.push(value)) table.push(r)
+    }
+    if (done) break
+  }
+  for (const r of parser.end()) table.push(r)
+  return csvTable(table, parser.delimiter, () => '')
 }
 
 const DELIMITERS = [',', ';', '\t', '|']
@@ -49,32 +80,65 @@ function splitLine(line, d) {
 
 /** RFC 4180: quoted fields, "" escapes, newlines inside quotes, \r\n or \n. Returns string[][]. */
 export function parseCsv(text, d = ',') {
-  const rows = []
-  let row = [], field = '', i = 0, quoted = false
-  const n = text.length
-  if (text.charCodeAt(0) === 0xfeff) i = 1 // BOM
-  while (i < n) {
-    const c = text[i]
-    if (quoted) {
-      if (c === '"') {
-        if (text[i + 1] === '"') { field += '"'; i += 2; continue }
-        quoted = false; i++; continue
-      }
-      field += c; i++; continue
-    }
-    if (c === '"' && field === '') { quoted = true; i++; continue }
-    if (c === d) { row.push(field); field = ''; i++; continue }
-    if (c === '\n' || c === '\r') {
-      row.push(field); field = ''
-      if (row.length > 1 || row[0] !== '') rows.push(row)
-      row = []
-      i += c === '\r' && text[i + 1] === '\n' ? 2 : 1
-      continue
-    }
-    field += c; i++
-  }
-  if (field !== '' || row.length) { row.push(field); rows.push(row) }
+  const p = createCsvParser(d)
+  const rows = p.push(text)
+  for (const r of p.end()) rows.push(r)
   return rows
+}
+
+/**
+ * The same parser, fed in chunks: a chunk may end anywhere (inside quotes, between \r and \n, between
+ * the two quotes of an escaped ""). push() returns the rows completed so far; end() the last one.
+ */
+export function createCsvParser(d = ',') {
+  let row = [], field = '', quoted = false, afterQuote = false, skipLF = false, first = true
+  const endRow = out => {
+    row.push(field); field = ''
+    if (row.length > 1 || row[0] !== '') out.push(row)
+    row = []
+  }
+  return {
+    delimiter: d,
+    push(text) {
+      const out = []
+      let i = 0
+      const n = text.length
+      if (first && n) { first = false; if (text.charCodeAt(0) === 0xfeff) i = 1 } // BOM
+      let start = i // plain characters are copied in runs, not one by one
+      const flush = () => { if (i > start) field += text.slice(start, i) }
+      while (i < n) {
+        const c = text[i]
+        if (skipLF) { skipLF = false; if (c === '\n') { i++; start = i; continue } }
+        if (quoted) {
+          if (c === '"') { flush(); quoted = false; afterQuote = true; i++; start = i }
+          else i++
+          continue
+        }
+        if (c === '"') {
+          flush()
+          if (afterQuote) { field += '"'; quoted = true } // "" inside quotes
+          else if (field === '') quoted = true
+          else field += '"'
+          afterQuote = false; i++; start = i; continue
+        }
+        afterQuote = false
+        if (c === d) { flush(); row.push(field); field = ''; i++; start = i; continue }
+        if (c === '\n' || c === '\r') {
+          flush(); endRow(out)
+          skipLF = c === '\r'
+          i++; start = i; continue
+        }
+        i++
+      }
+      flush()
+      return out
+    },
+    end() {
+      const out = []
+      if (field !== '' || row.length) endRow(out)
+      return out
+    },
+  }
 }
 
 function inferType(values, d) {
@@ -126,8 +190,12 @@ function parseGeometry(v) {
 /** Builds a table Source from CSV text. */
 export function csvSource(text, name = 'data.csv') {
   const d = /\.tsv$/i.test(name) ? '\t' : sniffDelimiter(text)
-  const table = parseCsv(text, d)
-  if (!table.length) return { kind: 'document', documentKind: 'text', data: text }
+  return csvTable(parseCsv(text, d), d, () => text)
+}
+
+/** Types the columns, finds the geometry, and serves the rows in pages, typing each page when read. */
+function csvTable(table, d, textOf) {
+  if (!table.length) return { kind: 'document', documentKind: 'text', data: textOf() }
   // Header: names made unique and non-empty.
   const seen = new Map()
   const names = table[0].map((h, i) => {
@@ -171,8 +239,9 @@ export function csvSource(text, name = 'data.csv') {
 
   const convert = types.map(converter)
   const rows = new Array(body.length)
-  for (let r = 0; r < body.length; r++) {
+  const typeRow = r => {
     const line = body[r]
+    body[r] = null // the strings are not needed once the row is typed
     const row = {}
     for (let c = 0; c < names.length; c++) {
       const cell = (line[c] ?? '').trim()
@@ -183,7 +252,7 @@ export function csvSource(text, name = 'data.csv') {
       const x = row[names[lonIdx]], y = row[names[latIdx]]
       row[pointName] = typeof x === 'number' && typeof y === 'number' ? { type: 'Point', coordinates: [x, y] } : null
     }
-    rows[r] = row
+    return row
   }
 
   const delimiterName = { ',': 'comma', ';': 'semicolon', '\t': 'tab', '|': 'pipe' }[d]
@@ -198,6 +267,10 @@ export function csvSource(text, name = 'data.csv') {
   return {
     kind: 'csv', numRows: rows.length, columns,
     meta: { delimiter: delimiterName, geometryFrom: pointName ? [names[lonIdx], names[latIdx]] : geomIdx >= 0 ? names[geomIdx] : null },
-    readRows: async (s, e) => rows.slice(s, e),
+    readRows: async (s, e) => {
+      const end = Math.min(e, rows.length)
+      for (let r = s; r < end; r++) rows[r] ??= typeRow(r)
+      return rows.slice(s, end)
+    },
   }
 }

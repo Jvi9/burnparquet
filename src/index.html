@@ -23,6 +23,10 @@
     <input type="file" id="fileInput" multiple accept=".parquet,.geoparquet,.pq,.csv,.tsv,.json,.geojson,.ndjson,.jsonl,.geojsonl,.txt,.shp,.dbf,.prj,.cpg,.shx,.zip" hidden>
   </div>
   <p class="hint">or drop files or folders anywhere.</p>
+  <form id="urlForm" class="url-form" autocomplete="off">
+    <input name="url" type="url" placeholder="or a web address: https://…/data.parquet" aria-label="Open a file from a web address" required>
+    <button type="submit">Open</button>
+  </form>
   <p id="folderHint" class="hint" hidden>This browser cannot open folders with a button; drop the folder instead.</p>
 
   <div id="sidebarFiles" hidden>
@@ -61,11 +65,21 @@
       <div class="title-row">
         <h2 id="fileTitle"></h2>
         <button id="loadMore" hidden></button>
+        <details id="exportMenu" class="export-menu" hidden>
+          <summary></summary>
+          <div id="exportList" class="export-list" role="menu"></div>
+        </details>
       </div>
       <div class="badge-row">
         <span id="fileBadges"></span>
-        <span id="filterChip" class="chip-filter" hidden><span id="filterChipText"></span><button id="clearFilter" title="Remove the bbox filter"><svg class="icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>
+        <span id="filterChips"></span>
       </div>
+      <form id="filterForm" class="filter-bar" autocomplete="off" hidden>
+        <svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+        <input id="filterInput" spellcheck="false" aria-label="Filter rows">
+        <button type="submit">Filter</button>
+        <span id="filterError" class="filter-error" hidden></span>
+      </form>
       <nav class="tabs" id="tabs"></nav>
     </header>
 

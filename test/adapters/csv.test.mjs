@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { csvSource, parseCsv, sniffDelimiter, csvReader } from '../../src/adapters/readers/csv.js'
+import { readFileSync } from 'node:fs'
 
 test('RFC 4180 parsing: quotes, escaped quotes, newlines in quotes, CRLF, BOM', () => {
   assert.deepEqual(parseCsv('﻿a,b\r\n"x, y","say ""hi"""\n"multi\nline",2\n'), [['a', 'b'], ['x, y', 'say "hi"'], ['multi\nline', '2']])
@@ -56,4 +57,27 @@ test('a column empty in its first rows and filled later keeps its values', async
   assert.equal(rows[0].late, 12.5)
   assert.equal(rows[1].late, null) // a missing-value marker
   assert.equal(rows[2].late, 'oops') // real junk stays visible
+})
+
+test('streaming: any chunk boundary gives the same rows as the whole text', async () => {
+  const { createCsvParser, csvSourceFromStream } = await import('../../src/adapters/readers/csv.js')
+  const text = '﻿id;name;note\r\n1;"a ""quoted"" one";"line\r\nbreak"\r\n2;b;\r\n3;"";x"y\n'
+  const whole = parseCsv(text, ';')
+  for (const size of [1, 2, 3, 5, 7, 64]) {
+    const p = createCsvParser(';')
+    const rows = []
+    for (let i = 0; i < text.length; i += size) rows.push(...p.push(text.slice(i, i + size)))
+    rows.push(...p.end())
+    assert.deepEqual(rows, whole, `chunks of ${size}`)
+  }
+  assert.deepEqual(whole[1], ['1', 'a "quoted" one', 'line\r\nbreak'])
+  assert.deepEqual(whole[3], ['3', '', 'x"y'])
+
+  const sample = readFileSync(new URL('../../samples/river_gauges_daily.csv', import.meta.url), 'utf8')
+  const stream = new ReadableStream({ start(c) { for (let i = 0; i < sample.length; i += 997) c.enqueue(sample.slice(i, i + 997)); c.close() } })
+  const a = await csvSourceFromStream(stream, 'river_gauges_daily.csv')
+  const b = csvSource(sample, 'river_gauges_daily.csv')
+  assert.equal(a.numRows, b.numRows)
+  assert.deepEqual(a.columns, b.columns)
+  assert.deepEqual(await a.readRows(0, a.numRows), await b.readRows(0, b.numRows))
 })

@@ -1,6 +1,8 @@
 // OVERVIEW · what is in the file, most important first.
-// Shows:    a headline (rows, columns by role, what the table holds, time span, where), the items with the
-//           "Items by" picker and a row per item, a card per measure; then, folded away, every column
+// Shows:    a headline (rows, columns by role, what the table holds, time span, where), the data checks
+//           (core/quality.js: swapped coordinates, empty / constant / duplicate columns, gaps, items that
+//           stopped early, flagged readings), the items with the "Items by" picker and a row per item
+//           (time step, gaps, flags), a card per measure; then, folded away, every column
 //           (role, type, nulls, summary, storage) and the file details (Parquet version, row groups…).
 // Shapes:   every table.
 // Listens:  dataset, rows, view, shape.
@@ -9,6 +11,7 @@ import './overview.css'
 import { escapeHtml, formatBytes, formatCount, formatDate, formatNumber } from '../../core/format.js'
 import { columnStats } from '../../core/stats.js'
 import { itemKey, itemName } from '../../core/shape.js'
+import { describeDuration, describeStep } from '../../core/quality.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
 
 const SHAPES = {
@@ -23,7 +26,7 @@ const MAX_MEASURE_CARDS = 12
 
 /** @returns {import('../../ports/index.js').Panel} */
 export function createOverviewPanel() {
-  let headline, measures, itemsBox, columnsBox, columnsTable, factsBox, ctx
+  let headline, checks, measures, itemsBox, columnsBox, columnsTable, factsBox, ctx
   let current = null
   const renderColumns = () => { if (columnsBox.open && current) columnsTable.innerHTML = columnsTableHtml(current) }
   return {
@@ -35,11 +38,13 @@ export function createOverviewPanel() {
       ctx = context
       el.innerHTML = `
         <div id="ovHeadline" class="ov-headline"></div>
+        <section id="checksBox" class="ov-checks" hidden></section>
         <section id="itemsBox" class="ov-section"></section>
         <section class="ov-section"><h3 id="measuresTitle">Measures</h3><div id="statsGrid"></div></section>
         <details id="columnsBox" class="ov-details"><summary>All columns</summary><div id="columnsTable" class="table-scroll"></div></details>
         <details id="factsBox" class="ov-details"><summary>File details</summary><dl id="fileFacts" class="facts"></dl></details>`
       headline = el.querySelector('#ovHeadline')
+      checks = el.querySelector('#checksBox')
       measures = el.querySelector('#statsGrid')
       itemsBox = el.querySelector('#itemsBox')
       columnsBox = el.querySelector('#columnsBox')
@@ -56,7 +61,11 @@ export function createOverviewPanel() {
     update(state, changes) {
       current = state
       if (['dataset', 'rows', 'shape', 'view'].some(c => changes.has(c))) headline.innerHTML = headlineHtml(state)
-      if (['dataset', 'rows', 'shape'].some(c => changes.has(c))) itemsBox.innerHTML = itemsSection(state)
+      if (['dataset', 'rows', 'shape'].some(c => changes.has(c))) {
+        itemsBox.innerHTML = itemsSection(state)
+        checks.innerHTML = checksHtml(state)
+        checks.hidden = !checks.innerHTML
+      }
       if (!['dataset', 'rows', 'view'].some(c => changes.has(c))) return
       const cards = measureCards(state)
       measures.innerHTML = cards || '<p class="muted small">No numeric measures. Text, dates, coordinates and ids are listed under All columns.</p>'
@@ -129,6 +138,17 @@ function headlineHtml(state) {
 
   if (!numericColumns.length && !shape?.itemCol) tiles.push(tile('Charts', 'none', 'no numeric measures'))
   return tiles.join('')
+}
+
+// ---- data checks ------------------------------------------------------------------------
+
+function checksHtml({ quality }) {
+  const list = quality?.checks ?? []
+  if (!list.length) return ''
+  const sorted = [...list].sort((a, b) => (a.level === b.level ? 0 : a.level === 'warn' ? -1 : 1))
+  const items = sorted.map(c => `<li class="check-${c.level}"><span class="check-dot"></span><div><div>${escapeHtml(c.title)}</div>${c.detail ? `<div class="check-detail">${escapeHtml(c.detail)}</div>` : ''}</div></li>`).join('')
+  const warns = list.filter(c => c.level === 'warn').length
+  return `<h3>Data checks <span class="muted small">${warns ? `${warns} to look at` : 'nothing serious'} · loaded rows</span></h3><ul class="check-list">${items}</ul>`
 }
 
 // ---- measures ---------------------------------------------------------------------------
@@ -210,7 +230,7 @@ function factList({ file, source, columns, rows, rawRows, long, geo }) {
 
 // ---- items ----------------------------------------------------------------------------------
 
-function itemsSection({ shape, columns, rows, numericColumns, source, roles }) {
+function itemsSection({ shape, columns, rows, numericColumns, source, roles, quality }) {
   if (!shape) return ''
   const candidates = new Set(shape.candidates.map(c => c.col))
   const auto = !shape.forced ? `Automatic (${shape.itemCol ?? 'none found'})` : 'Automatic'
@@ -247,12 +267,18 @@ function itemsSection({ shape, columns, rows, numericColumns, source, roles }) {
   }
   const colors = getPalette(ROLES.series, shape.items.length)
   const colorOf = new Map(shape.items.map((it, i) => [it.key, colors[i]]))
-  const head = `<tr><th>Item</th>${shape.labelCol ? `<th>${escapeHtml(shape.itemCol)}</th>` : ''}<th>Rows</th>${shape.timeCol ? '<th>First</th><th>Last</th>' : ''}${measures.map(m => `<th>mean ${escapeHtml(m)}</th>`).join('')}</tr>`
+  const tq = quality?.time
+  const flags = quality?.anomalies?.byItem
+  const head = `<tr><th>Item</th>${shape.labelCol ? `<th>${escapeHtml(shape.itemCol)}</th>` : ''}<th>Rows</th>${shape.timeCol ? '<th>First</th><th>Last</th>' : ''}${tq ? '<th>Step</th><th>Gaps</th>' : ''}${flags ? '<th>Flagged</th>' : ''}${measures.map(m => `<th>mean ${escapeHtml(m)}</th>`).join('')}</tr>`
   const body = list.slice(0, MAX_ITEM_ROWS).map(it => {
     const acc = sums.get(it.key)
     const color = colorOf.get(it.key)
     const swatch = color ? `<span class="swatch" style="background:${color}"></span>` : '<span class="swatch empty" title="Not in the loaded rows"></span>'
-    return `<tr><td>${swatch}${escapeHtml(itemName(it))}</td>${shape.labelCol ? `<td><code>${escapeHtml(String(it.key))}</code></td>` : ''}<td>${formatCount(it.count)}</td>${shape.timeCol ? `<td>${escapeHtml(it.first === null ? '—' : formatDate(it.first))}</td><td>${escapeHtml(it.last === null ? '—' : formatDate(it.last))}</td>` : ''}${measures.map((_, i) => `<td>${acc && acc[i][1] ? formatNumber(acc[i][0] / acc[i][1]) : '—'}</td>`).join('')}</tr>`
+    const t = tq?.items.get(it.key)
+    const last = t?.behind ? `<td class="warn-text" title="Stopped ${escapeHtml(describeDuration(t.behind))} before the others">${escapeHtml(formatDate(it.last))}</td>` : `<td>${escapeHtml(it.last === null ? '—' : formatDate(it.last))}</td>`
+    const timeCells = tq ? `<td>${escapeHtml(t ? describeStep(t.step) : '—')}</td><td>${t?.gaps.length ? `<span class="warn-text">${t.gaps.length}</span>` : '—'}</td>` : ''
+    const flagCell = flags ? `<td>${flags.get(it.key) ? `<span class="warn-text">${formatCount(flags.get(it.key))}</span>` : '—'}</td>` : ''
+    return `<tr><td>${swatch}${escapeHtml(itemName(it))}</td>${shape.labelCol ? `<td><code>${escapeHtml(String(it.key))}</code></td>` : ''}<td>${formatCount(it.count)}</td>${shape.timeCol ? `<td>${escapeHtml(it.first === null ? '—' : formatDate(it.first))}</td>${last}` : ''}${timeCells}${flagCell}${measures.map((_, i) => `<td>${acc && acc[i][1] ? formatNumber(acc[i][0] / acc[i][1]) : '—'}</td>`).join('')}</tr>`
   }).join('')
   const more = list.length > MAX_ITEM_ROWS ? `<p class="muted small">First ${MAX_ITEM_ROWS} of ${formatCount(list.length)} items.</p>` : ''
   const partial = shape.fileItems && shape.items.length < shape.fileItems.length ? `<p class="muted small">${formatCount(shape.items.length)} of these items are in the loaded rows; means use loaded rows only. Load more rows to see the rest on the map and charts.</p>` : ''

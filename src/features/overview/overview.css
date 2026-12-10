@@ -53,3 +53,11 @@
 .items-table { max-height: 320px; }
 .items-table .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .items-table .swatch.empty { border: 1px solid var(--border); }
+
+.ov-checks { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+.ov-checks h3 { margin: 0 0 8px; }
+.check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.check-list li { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+.check-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.check-warn .check-dot { background: #f08c00; }
+.check-detail { color: var(--muted); font-size: 12px; }

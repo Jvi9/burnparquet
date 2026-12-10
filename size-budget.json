@@ -2,73 +2,91 @@
   "slack": 0.1,
   "files": {
     "dist/app.js": {
-      "bytes": 553322,
+      "bytes": 526467,
       "inputs": {
-        "node_modules/chart.js/dist/chart.js": 126752,
+        "node_modules/chart.js/dist/chart.js": 126783,
         "node_modules/hyparquet-compressors/src/brotli.dictionary.js": 78724,
         "node_modules/chart.js/dist/chunks/helpers.dataset.js": 33351,
         "node_modules/proj4/lib/constants/Datum.js": 16577,
-        "src/features/overview/index.js": 9588,
+        "src/features/overview/index.js": 10726,
         "node_modules/@kurkle/color/dist/color.esm.js": 9239,
-        "node_modules/fzstd/esm/index.mjs": 7115,
-        "node_modules/hyparquet/src/plan.js": 7064,
-        "src/adapters/readers/shapefile.js": 6666,
-        "node_modules/hyparquet/src/metadata.js": 6623,
-        "src/features/charts/charts-view.js": 6499,
-        "node_modules/wkt-parser/transformPROJJSON.js": 6064
+        "src/features/charts/charts-view.js": 7417,
+        "node_modules/fzstd/esm/index.mjs": 7125,
+        "src/shell/shell.js": 7067,
+        "src/features/map/index.js": 6965,
+        "src/core/quality.js": 6875,
+        "src/adapters/readers/shapefile.js": 6666
       }
     },
-    "dist/chunks/map-view.js": {
-      "bytes": 1743409,
+    "dist/chunks/src.js": {
+      "bytes": 61486,
       "inputs": {
-        "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1081931,
-        "virtual:maplibre-worker": 526405,
-        "src/features/map/world-110m.json": 118550,
-        "src/features/map/map-view.js": 14256,
-        "src/features/map/basemaps.js": 2069
+        "node_modules/hyparquet-writer/src/unconvert.js": 7481,
+        "node_modules/hyparquet-writer/src/variant.js": 6376,
+        "node_modules/hyparquet-writer/src/schema.js": 5269,
+        "node_modules/hyparquet-writer/src/column.js": 4569,
+        "node_modules/hyparquet-writer/src/metadata.js": 3663,
+        "node_modules/hyparquet-writer/src/parquet-writer.js": 3276,
+        "node_modules/hyparquet-writer/src/datapage.js": 3274,
+        "node_modules/hyparquet-writer/src/delta.js": 3187,
+        "node_modules/hyparquet-writer/src/alp.js": 2863,
+        "node_modules/hyparquet-writer/src/dictionary.js": 2269,
+        "node_modules/hyparquet-writer/src/dremel.js": 2266,
+        "node_modules/hyparquet-writer/src/thrift.js": 1918
       }
     },
     "dist/chunks/chunk.js": {
-      "bytes": 14909,
+      "bytes": 15273,
       "inputs": {
         "src/core/wkt.js": 5823,
-        "src/ui/palettes.js": 3883,
-        "src/core/geo.js": 2089,
+        "src/ui/palettes.js": 3896,
+        "src/core/geo.js": 2410,
         "src/ui/icons.js": 1071,
-        "src/core/format.js": 849,
+        "src/core/format.js": 850,
         "src/ui/el.js": 385,
         "src/ui/toast.js": 369,
         "src/ui/tokens.js": 192
       }
     },
+    "dist/chunks/map-view.js": {
+      "bytes": 1743787,
+      "inputs": {
+        "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1081931,
+        "virtual:maplibre-worker": 526405,
+        "src/features/map/world-110m.json": 118550,
+        "src/features/map/map-view.js": 14634,
+        "src/features/map/basemaps.js": 2069
+      }
+    },
     "dist/app.css": {
-      "bytes": 93840,
+      "bytes": 98179,
       "inputs": {
         "node_modules/maplibre-gl/dist/maplibre-gl.css": 71504,
+        "src/shell/shell.css": 7269,
         "src/ui/tokens.css": 5682,
-        "src/shell/shell.css": 5585,
-        "src/features/map/map.css": 5115,
-        "src/features/overview/overview.css": 3516,
+        "src/features/map/map.css": 5660,
+        "src/features/overview/overview.css": 3992,
+        "src/features/table/table.css": 1336,
+        "src/features/summary/summary.css": 1000,
         "src/features/charts/charts.css": 908,
-        "src/features/record/record.css": 827,
-        "src/features/table/table.css": 702
+        "src/features/record/record.css": 827
       }
     },
     "dist/burnparquet.html": {
-      "bytes": 2584281,
+      "bytes": 2689422,
       "inputs": {
-        "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1084168,
+        "node_modules/maplibre-gl/dist/maplibre-gl.mjs": 1085079,
         "virtual:maplibre-worker": 526421,
         "virtual-samples:samples": 164673,
-        "node_modules/chart.js/dist/chart.js": 127083,
+        "node_modules/chart.js/dist/chart.js": 127087,
         "src/features/map/world-110m.json": 118566,
         "node_modules/hyparquet-compressors/src/brotli.dictionary.js": 78724,
         "node_modules/chart.js/dist/chunks/helpers.dataset.js": 33483,
         "node_modules/proj4/lib/constants/Datum.js": 16577,
-        "src/features/map/map-view.js": 14424,
-        "src/features/overview/index.js": 9666,
+        "src/features/map/map-view.js": 14804,
+        "src/features/overview/index.js": 10768,
         "node_modules/@kurkle/color/dist/color.esm.js": 9305,
-        "node_modules/fzstd/esm/index.mjs": 7126
+        "node_modules/hyparquet-writer/src/unconvert.js": 7514
       }
     }
   }

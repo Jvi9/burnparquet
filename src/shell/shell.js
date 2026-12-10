@@ -2,6 +2,7 @@
 // it mounts them, shows the tabs they support, and passes store changes to the visible ones.
 import './shell.css'
 import { escapeHtml, formatBytes, formatCount } from '../core/format.js'
+import { exportTable } from '../core/export.js'
 import { debounce } from '../ui/el.js'
 import { toast } from '../ui/toast.js'
 import { icon } from '../ui/icons.js'
@@ -18,8 +19,9 @@ import { setupPwa } from './pwa.js'
  * @param {(name: string) => boolean} deps.isSupported
  * @param {import('../ports/index.js').Prefs} deps.prefs
  * @param {import('../ports/index.js').Clipboard} deps.clipboard
+ * @param {import('../ports/index.js').Exporter[]} [deps.exporters]
  */
-export function createShell({ app, panels, sources, listSamples, isSupported, prefs, clipboard }) {
+export function createShell({ app, panels, sources, listSamples, isSupported, prefs, clipboard, exporters = [] }) {
   const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id))
   const store = app.store
   const ctx = { store, app, clipboard, prefs }
@@ -69,7 +71,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
   store.subscribe((state, changes) => {
     for (const p of panels) for (const c of changes) pending.get(p.id).add(c)
     if (changes.has('status') || changes.has('dataset')) renderScreen(state)
-    if (['status', 'dataset', 'rows', 'view', 'bbox'].some(c => changes.has(c))) renderHeader(state)
+    if (['status', 'dataset', 'rows', 'view', 'bbox', 'filter'].some(c => changes.has(c))) renderHeader(state)
     for (const p of drawers) flush(p)
     if (state.status === 'ready' && changes.has('dataset')) {
       for (const p of tabs) $(`tab-${p.id}`).hidden = !p.supports(state)
@@ -113,9 +115,21 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
       }
     }
     $('fileBadges').innerHTML = badges.map(b => (typeof b === 'string' ? `<span class="badge">${escapeHtml(b)}</span>` : `<span class="badge">${icon(b.icon, 12)} ${escapeHtml(b.text)}</span>`)).join('')
-    const chip = $('filterChip')
-    chip.hidden = !state.bboxFilter
-    if (state.bboxFilter) $('filterChipText').textContent = `BBox filter: ${formatCount(state.view.length)} of ${formatCount(state.rows.length)} rows`
+    // One chip per active filter, each with its own ✕; the first says how many rows are left.
+    const chips = []
+    if (state.status === 'ready') {
+      if (state.bboxFilter) chips.push(['bbox', 'Inside the bbox'])
+      if (state.filter) chips.push(['text', state.filter.text])
+      if (state.itemFilter && state.shape?.itemCol === state.itemFilter.col) chips.push(['items', `${formatCount(state.itemFilter.keys.size)} item${state.itemFilter.keys.size === 1 ? '' : 's'} of ${state.itemFilter.col}`])
+      if (state.flagFilter) chips.push(['flags', 'Flagged readings'])
+      if ($('filterInput') !== document.activeElement) $('filterInput').value = state.filter?.text ?? ''
+      $('filterInput').placeholder = filterExample(state)
+    }
+    $('filterForm').hidden = state.status !== 'ready'
+    $('exportMenu').hidden = state.status !== 'ready' || !exporters.length
+    if (state.status === 'ready') $('exportMenu').querySelector('summary').innerHTML = `${icon('download', 13)} Export ${chips.length ? `${formatCount(state.view.length)} rows` : 'rows'}`
+    const count = chips.length ? `<span class="badge">${formatCount(state.view.length)} of ${formatCount(state.rows.length)} rows</span>` : ''
+    $('filterChips').innerHTML = count + chips.map(([kind, text]) => `<span class="chip-filter"><span>${escapeHtml(text)}</span><button data-clear="${kind}" title="Remove this filter">${icon('close', 11)}</button></span>`).join('')
   }
 
   // ---- sidebar, header buttons --------------------------------------------------------
@@ -145,7 +159,7 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
 
   function open(entry) {
     markActive(tree, entry.path)
-    app.openEntry({ ...entry, sibling: siblingOf(entry) })
+    app.openEntry({ ...entry, sibling: entry.sibling ?? siblingOf(entry) })
   }
 
   $('fileSearch').oninput = debounce(e => filterTree(e.target.value), 100)
@@ -154,7 +168,51 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
     e.target.textContent = 'Loading…'
     try { await app.loadMore() } catch (err) { toast(`Could not read more rows: ${err.message}`) }
   }
-  $('clearFilter').onclick = () => app.setBbox(null)
+  $('filterChips').onclick = e => {
+    const kind = e.target.closest('button[data-clear]')?.dataset.clear
+    if (kind === 'bbox') app.setBbox(null)
+    if (kind === 'text') { app.setFilter(''); $('filterInput').value = '' }
+    if (kind === 'items') app.setItemFilter(null)
+    if (kind === 'flags') app.setFlagFilter(false)
+  }
+  $('filterForm').onsubmit = e => {
+    e.preventDefault()
+    const err = app.setFilter($('filterInput').value)
+    $('filterInput').classList.toggle('bad', !!err)
+    $('filterError').hidden = !err
+    $('filterError').textContent = err ? err.message : ''
+    $('filterError').title = err ? err.message : ''
+    if (err) $('filterInput').setSelectionRange(err.at, err.at)
+  }
+  // Export: the menu lists the formats that fit the open file each time it opens.
+  $('exportMenu').ontoggle = () => {
+    if (!$('exportMenu').open) return
+    const table = exportTable(store.get())
+    $('exportList').innerHTML = exporters.filter(x => x.supports(table)).map(x =>
+      `<button role="menuitem" data-export="${escapeHtml(x.id)}"><b>${escapeHtml(x.label)}</b>${x.hint ? `<span>${escapeHtml(x.hint)}</span>` : ''}</button>`).join('')
+  }
+  $('exportList').onclick = async e => {
+    const x = exporters.find(w => w.id === e.target.closest('button[data-export]')?.dataset.export)
+    if (!x) return
+    $('exportMenu').open = false
+    const table = exportTable(store.get())
+    try {
+      const blob = await x.write(table)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `${table.name}${table.filtered ? '-filtered' : ''}.${x.ext}`
+      document.body.append(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+      toast(`Saved ${formatCount(table.rows.length)} rows as ${x.label}`)
+    } catch (err) {
+      console.error(err)
+      toast(`Could not export: ${err.message}`)
+    }
+  }
+  document.addEventListener('click', e => { if (!$('exportMenu').contains(e.target)) $('exportMenu').open = false })
+  $('filterInput').oninput = () => { $('filterInput').classList.remove('bad'); $('filterError').hidden = true }
   window.addEventListener('resize', debounce(() => {
     const p = tabs.find(t => t.id === activeTab)
     p?.show?.()
@@ -171,4 +229,20 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
   setupThemes($('themeSelect'), { prefs, onChange: () => store.notify(['theme']) })
   setupPwa()
   if (!('showDirectoryPicker' in window)) $('folderHint').hidden = false
+}
+
+/** A filter that fits the open file, as the filter box's placeholder: its first measure and a text column. */
+function filterExample(state) {
+  const q = s => (/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(s) ? s : `\`${s}\``)
+  const parts = []
+  const m = state.numericColumns[0]
+  if (m) {
+    let v = null
+    for (const r of state.rows) { const x = r[m]; if (typeof x === 'number' && Number.isFinite(x)) { v = x; break } }
+    if (v !== null) parts.push(`${q(m)} > ${+v.toPrecision(3)}`)
+  }
+  const label = state.shape?.labelCol ?? state.shape?.itemCol ?? state.columns.find(c => !c.isGeo && typeof state.rows[0]?.[c.name] === 'string')?.name
+  const sample = label ? state.rows.find(r => typeof r[label] === 'string')?.[label] : null
+  if (label && sample) parts.push(`${q(label)} = "${String(sample).slice(0, 20)}"`)
+  return `Filter rows, e.g. ${parts.join(' and ') || 'column > 10'}  (and, or, not, ~ contains, in, is null)`
 }

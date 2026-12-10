@@ -54,6 +54,12 @@
 .bbox-row .label { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .bbox-row code { font-size: 11px; word-break: break-all; }
 .bbox-row button { padding: 1px 6px; }
+.bbox-summary { margin: 8px 0 6px; padding: 6px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 12px; }
+.bbox-summary .bbox-count { font-weight: 700; margin-bottom: 4px; }
+.bbox-summary table { width: 100%; border-collapse: collapse; }
+.bbox-summary th { font-size: 10.5px; font-weight: 600; color: var(--muted); text-align: left; padding: 1px 4px; }
+.bbox-summary td { padding: 1px 4px; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.bbox-summary td:first-child { font-family: inherit; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
 .map-card .check { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-weight: 600; cursor: pointer; }
 .map-card.legend { bottom: 40px; right: 10px; width: 200px; }
 .legend-title { font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }

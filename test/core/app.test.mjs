@@ -63,3 +63,26 @@ test('geometry rows become features and the bbox filter subsets the view', async
   app.setBbox(null)
   assert.deepEqual(app.store.get().view, [0, 1, 2])
 })
+
+test('filters: typed text, items, flagged rows; all narrow the same view', async () => {
+  const rows = []
+  for (const id of ['A', 'B']) for (let h = 0; h < 40; h++) rows.push({ id, t: new Date(Date.UTC(2026, 0, 1, h)), v: (id === 'A' && h === 20 ? 99 : 10 + Math.sin(h / 5)) })
+  const cols = [{ name: 'id', type: 'UTF8' }, { name: 't', type: 'TIMESTAMP' }, { name: 'v', type: 'DOUBLE' }]
+  const app = createApp({ readers: [tableReader(rows, cols)], projection: identity })
+  await app.openEntry(entry('s.fake'))
+  assert.equal(app.store.get().shape.itemCol, 'id')
+  assert.equal(app.setFilter('v > 50'), null)
+  assert.deepEqual(app.store.get().view, [20])
+  assert.match(app.setFilter('w > 50').message, /No column named "w"/)
+  assert.deepEqual(app.store.get().view, [20], 'a bad filter keeps the last good one')
+  app.setFilter('')
+  app.setItemFilter(['B'])
+  assert.equal(app.store.get().view.length, 40)
+  assert.ok(app.store.get().view.every(rid => rows[rid].id === 'B'))
+  app.setItemFilter(null)
+  app.setFlagFilter(true)
+  assert.deepEqual(app.store.get().view, [20])
+  assert.equal(app.store.get().quality.anomalies.count, 1)
+  app.setFlagFilter(false)
+  assert.equal(app.store.get().view.length, 80)
+})

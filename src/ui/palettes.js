@@ -34,6 +34,9 @@ export const ROLES = {
   diverging: 'water_red_blue', // change around zero
 }
 
+/** Readings flagged as far from their neighbours (core/quality.js): one colour everywhere. */
+export const FLAG = '#d9480f'
+
 /** Line dash patterns, used together with colour once there are more than 5 series. */
 export const DASHES = [[], [6, 4], [2, 3], [8, 3, 2, 3], [12, 4, 2, 4]]
 

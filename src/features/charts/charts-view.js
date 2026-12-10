@@ -6,7 +6,7 @@ import { formatCount, formatDate, formatNumber, isDate } from '../../core/format
 import { itemKey, itemName } from '../../core/shape.js'
 import { el, debounce } from '../../ui/el.js'
 import { thinSeries } from '../../core/downsample.js'
-import { DASHES, getPalette, ROLES } from '../../ui/palettes.js'
+import { DASHES, FLAG, getPalette, ROLES } from '../../ui/palettes.js'
 import { cssVar, withAlpha } from '../../ui/tokens.js'
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, Tooltip, Filler)
@@ -114,14 +114,14 @@ export function createChartsView(root, { onSelect }) {
         let l = byKey.get(k)
         if (!l) {
           const at = index.get(k)
-          byKey.set(k, (l = { label: itemName(shape.items[at]), color: itemColors[at], dash: DASHES[Math.floor(at / 5) % DASHES.length], rids: [], xs: [] }))
+          byKey.set(k, (l = { key: k, label: itemName(shape.items[at]), color: itemColors[at], dash: DASHES[Math.floor(at / 5) % DASHES.length], rids: [], xs: [] }))
           lines.push(l)
         }
         l.rids.push(rid)
         l.xs.push(xOf(rid, i))
       })
     } else {
-      lines.push({ label: null, color: null, dash: [], rids: view.slice(), xs: view.map(xOf) })
+      lines.push({ key: null, label: null, color: null, dash: [], rids: view.slice(), xs: view.map(xOf) })
     }
 
     // Points are ordered by x so sorting the table never zigzags a line. Long lines are thinned per chart
@@ -150,6 +150,24 @@ export function createChartsView(root, { onSelect }) {
     const seriesColors = getPalette(ROLES.series, numericColumns.length)
     const { grid: GRID, ticks: TICKS, surface } = chrome()
 
+    // Gaps in time (core/quality.js): shaded behind the lines, in each line's colour.
+    const tq = timeCol ? current.quality?.time : null
+    const bands = []
+    if (tq) for (const l of lines) for (const g of tq.items.get(l.key)?.gaps ?? []) bands.push({ from: g.from, to: g.to, color: withAlpha(l.color ?? TICKS, 0.13) })
+    const gapPlugin = { id: 'gaps', beforeDatasetsDraw(chart) {
+      const { ctx: c, chartArea: a, scales: { x } } = chart
+      c.save()
+      for (const b of bands) {
+        const x0 = Math.max(a.left, x.getPixelForValue(b.from)), x1 = Math.min(a.right, x.getPixelForValue(b.to))
+        if (x1 > x0) { c.fillStyle = b.color; c.fillRect(x0, a.top, x1 - x0, a.bottom - a.top) }
+      }
+      c.restore()
+    } }
+    // Flagged readings (anomalies) of the lines shown, drawn on top whatever the thinning kept.
+    const xByRid = new Map()
+    for (const l of lines) for (const p of l.points) xByRid.set(p.rid, p.x)
+    const flags = current.quality?.anomalies?.byMeasure
+
     numericColumns.forEach((col, ci) => {
       if (!chosen.has(col)) return
       let min = Infinity, max = -Infinity
@@ -170,6 +188,13 @@ export function createChartsView(root, { onSelect }) {
           borderWidth: 1.6, borderCapStyle: 'round', spanGaps: false,
         }
       })
+      const flagged = [...(flags?.get(col) ?? [])].filter(rid => xByRid.has(rid))
+      if (flagged.length) {
+        datasets.push({
+          label: 'Flagged reading', data: flagged.map(rid => ({ x: xByRid.get(rid), y: rows[rid][col], rid })).sort((a, b) => a.x - b.x),
+          showLine: false, pointRadius: 4.5, pointHoverRadius: 6, pointBackgroundColor: 'transparent', pointBorderColor: FLAG, pointBorderWidth: 2, borderColor: FLAG,
+        })
+      }
       const canvas = el('canvas')
       const subtitle = Number.isFinite(min) ? `${formatNumber(min)} to ${formatNumber(max)}${range ? ` · ${range}` : ''}` : 'no values'
       grid.append(el('div', { class: 'card graph-card' }, [
@@ -180,6 +205,7 @@ export function createChartsView(root, { onSelect }) {
       const chart = new Chart(canvas, {
         type: 'line',
         data: { datasets },
+        plugins: [gapPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
@@ -192,7 +218,7 @@ export function createChartsView(root, { onSelect }) {
             tooltip: {
               callbacks: {
                 title: items => (items.length ? fmtX(items[0].parsed.x) : ''),
-                label: c => `${shape ? c.dataset.label : col}: ${c.parsed.y}`,
+                label: c => `${shape || c.dataset.label === 'Flagged reading' ? c.dataset.label : col}: ${c.parsed.y}`,
               },
             },
           },

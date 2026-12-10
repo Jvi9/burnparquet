@@ -12,7 +12,8 @@
     "samples": "node scripts/make-samples.mjs",
     "desktop": "npm run build && node scripts/desktop.mjs",
     "e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.e2e.mjs\"",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "version": "node scripts/changelog.mjs && git add CHANGELOG.md"
   },
   "repository": {
     "type": "git",
@@ -29,12 +30,12 @@
     "chart.js": "4.6.3",
     "hyparquet": "1.35.0",
     "hyparquet-compressors": "1.1.5",
+    "hyparquet-writer": "0.18.8",
     "maplibre-gl": "6.21.0",
     "proj4": "2.23.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "hyparquet-writer": "0.18.8",
     "playwright": "1.65.2",
     "typescript": "7.0.2"
   }

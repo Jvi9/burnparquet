@@ -22,6 +22,7 @@ export function createTableView(root, { onSelect, onSort }) {
   const wrap = root.querySelector('#tableContainer')
   const pager = root.querySelector('#tablePager')
   let columns = [], rows = [], view = [], sort = null, selected = null, page = 0
+  let flagged = null // core/quality.js anomalies: { byMeasure: Map<col, Set<rid>> }
 
   wrap.addEventListener('click', e => {
     const th = e.target.closest('th[data-col]')
@@ -51,7 +52,10 @@ export function createTableView(root, { onSelect, onSort }) {
     for (const rid of view.slice(start, start + PAGE)) {
       const r = rows[rid]
       html += `<tr data-rid="${rid}"${rid === selected ? ' class="active"' : ''}><td class="rownum">${rid + 1}</td>`
-      for (const c of columns) html += `<td>${formatCell(r[c.name], c.isGeo)}</td>`
+      for (const c of columns) {
+        const flag = flagged?.byMeasure.get(c.name)?.has(rid)
+        html += flag ? `<td class="flag" title="Far from the readings around it">${formatCell(r[c.name], c.isGeo)}</td>` : `<td>${formatCell(r[c.name], c.isGeo)}</td>`
+      }
       html += '</tr>'
     }
     wrap.innerHTML = `${html}</tbody></table>`
@@ -69,6 +73,7 @@ export function createTableView(root, { onSelect, onSort }) {
   return {
     render(next) {
       ;({ columns, rows, view, sort, selected } = next)
+      flagged = next.flagged ?? null
       if (next.resetPage) page = 0
       page = Math.min(page, Math.max(0, Math.ceil(view.length / PAGE) - 1))
       draw()

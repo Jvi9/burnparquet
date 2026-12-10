@@ -63,6 +63,30 @@ export function buildFeatures(rows, geomCol, projection, startIndex = 0) {
   return { features, bboxes, extent }
 }
 
+/** Rounds a coordinate back from a projection round trip: 1e-9 for degrees, 1e-6 for metres or feet. */
+const tidy = v => { const k = Math.abs(v) <= 360 ? 1e9 : 1e6; return Math.round(v * k) / k }
+
+/**
+ * Store geometry once. For a projected file the features already hold the geometry (in lon/lat), so
+ * each row's own copy is replaced by a getter that projects it back on demand (record panel, "Copy WKT
+ * (file CRS)", CSV export). Rows whose geometry did not project keep their copy.
+ * @param {object[]} rows
+ * @param {string} geomCol
+ * @param {any[]} features  features with id = rid, for rows from `start` on
+ * @param {{ identity: boolean, inverse: Function }} projection
+ */
+export function slimGeometry(rows, geomCol, features, projection) {
+  if (projection.identity) return // features share the rows' objects: nothing is stored twice
+  const back = c => projection.inverse(c).map(tidy)
+  for (const f of features) {
+    const row = rows[f.id]
+    const own = Object.getOwnPropertyDescriptor(row, geomCol)
+    if (!own || own.get) continue
+    const lonlat = f.geometry
+    Object.defineProperty(row, geomCol, { get: () => mapCoordinates(lonlat, back), enumerable: true, configurable: true })
+  }
+}
+
 export function geometrySummary(g) {
   if (!g || typeof g !== 'object' || !g.type) return ''
   if (g.type === 'Point') return `Point (${g.coordinates.map(c => +c.toFixed(5)).join(', ')})`

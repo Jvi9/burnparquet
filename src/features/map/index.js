@@ -1,6 +1,8 @@
 // MAP · the data on a map.
 // Shows:    features reprojected to lon/lat; cursor coordinates (lon/lat + file CRS); bbox drawing,
-//           typing and filtering; basemap switcher; colour by a numeric column; the selected feature,
+//           typing and filtering, with a summary of what is inside (items or rows, each measure's mean
+//           and range; core/aggregate.js bboxSummary); basemap switcher; colour by a numeric column (for
+//           items: their latest value, or their trend per day over the last week); the selected feature,
 //           with its geometry copied as WKT or WKB (hex) in WGS84 or the file's CRS. Files with several
 //           items show one feature per item at its latest row, coloured like the item's chart line.
 //           A paste bar draws WKT / EWKT / hex WKB shapes on top (lon/lat or the file's CRS); they stay
@@ -13,6 +15,8 @@ import './map.css'
 import { mapCoordinates, geometrySummary } from '../../core/geo.js'
 import { toWkt, toWkbHex } from '../../core/wkt.js'
 import { itemKey, itemName } from '../../core/shape.js'
+import { bboxSummary, itemTrends, TREND_DAYS } from '../../core/aggregate.js'
+import { escapeHtml, formatCount, formatNumber } from '../../core/format.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
 import { icon } from '../../ui/icons.js'
 
@@ -48,6 +52,7 @@ const TEMPLATE = `
       <h4>Bounding box</h4>
       <div class="bbox-row"><span class="label">WGS84</span><code id="bboxWgs84"></code><button id="bboxCopyWgs" title="Copy">${icon('copy', 12)}</button></div>
       <div class="bbox-row" id="bboxNativeRow" hidden><span class="label"></span><code id="bboxNative"></code><button id="bboxCopyNative" title="Copy">${icon('copy', 12)}</button></div>
+      <div id="bboxSummary" class="bbox-summary" hidden></div>
       <label class="check"><input type="checkbox" id="bboxFilter"> Only show rows inside</label>
       <div class="row">
         <button id="bboxCopyWkt">Copy WKT</button>
@@ -86,8 +91,32 @@ function layerFrom(state) {
     layer.items = sh.items.map((it, i) => ({ name: itemName(it), color: colors[i] }))
     layer.itemTitle = sh.itemCol
     layer.itemColor = rid => byKey.get(itemKey(state.rows[rid]?.[sh.itemCol])) ?? null
+    // Items over time can also be coloured by how a measure changed over their last days.
+    if (sh.timeCol) {
+      layer.derived = state.numericColumns.map(m => {
+        let trends = null // computed the first time this option is picked
+        return {
+          value: `\u0002trend:${m}`,
+          label: `${m} trend (per day, last ${TREND_DAYS} days)`,
+          diverging: true,
+          get: rid => (trends ??= itemTrends(state.rows, sh, m)).get(itemKey(state.rows[rid]?.[sh.itemCol])) ?? null,
+        }
+      })
+    }
   }
   return layer
+}
+
+/** What the drawn bbox holds: items (or rows) inside and a line per measure. */
+function bboxSummaryHtml(state) {
+  const s = bboxSummary(state, state.bbox)
+  if (!s) return ''
+  const what = `${formatCount(s.count)} ${s.unit === 'items' ? (s.count === 1 ? 'item' : 'items') : s.count === 1 ? 'row' : 'rows'} inside`
+  if (!s.count) return `<div class="bbox-count">${what}</div>`
+  const lines = s.measures.filter(m => m.n).slice(0, 6).map(m =>
+    `<tr><td>${escapeHtml(m.name)}</td><td>${escapeHtml(formatNumber(m.mean, 3))}</td><td class="muted">${escapeHtml(formatNumber(m.min, 3))} to ${escapeHtml(formatNumber(m.max, 3))}</td></tr>`).join('')
+  const head = s.unit === 'items' ? 'latest, mean' : 'mean'
+  return `<div class="bbox-count">${what}</div>${lines ? `<table><thead><tr><th></th><th>${head}</th><th>range</th></tr></thead><tbody>${lines}</tbody></table>` : ''}`
 }
 
 /** Geometry of the selected row in WGS84 ('wgs84') or as stored in the file ('native'). */
@@ -170,6 +199,11 @@ export function createMapPanel() {
         mv.note(state.geo?.note)
       }
       if (changes.has('bbox') && !state.bbox && mv.bbox) mv.clearBbox()
+      if (['bbox', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) {
+        const box = $('bboxSummary')
+        box.innerHTML = state.bbox ? bboxSummaryHtml(state) : ''
+        box.hidden = !box.innerHTML
+      }
       if (['dataset', 'rows', 'view', 'bbox', 'shape'].some(c => changes.has(c))) mv.setVisible(state.bboxFilter ? new Set(state.view) : null)
       if (state.selection && ['selection', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) {
         mv.select(state.selection.rid, { fly: changes.has('selection') && state.selection.from !== 'map' })

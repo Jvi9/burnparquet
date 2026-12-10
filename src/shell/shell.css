@@ -25,6 +25,12 @@
 .hint { margin: 0; font-size: 12px; color: var(--side-muted); }
 .section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--side-muted); margin: 6px 0; }
 #sidebarFiles { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.url-form { display: flex; gap: 6px; }
+.url-form input {
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; font-size: 12px;
+  border: 1px solid var(--side-input-border); background: var(--side-input-bg); color: var(--side-text); outline: none;
+}
+.url-form button { padding: 4px 10px; font-size: 12px; }
 #fileSearch {
   width: 100%;
   margin-bottom: 8px;
@@ -88,9 +94,27 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 #viewer { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.viewer-header { padding: 14px 20px 0; background: var(--card); backdrop-filter: var(--card-blur); border-bottom: 1px solid var(--border); }
+.viewer-header { position: relative; z-index: 5; padding: 14px 20px 0; background: var(--card); backdrop-filter: var(--card-blur); border-bottom: 1px solid var(--border); }
 .title-row { display: flex; align-items: center; gap: 12px; }
 #fileTitle { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.export-menu { position: relative; }
+.export-menu > summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  color: var(--text); font-size: 12.5px; white-space: nowrap;
+}
+.export-menu > summary::-webkit-details-marker { display: none; }
+.export-menu[open] > summary { border-color: var(--primary); color: var(--primary); }
+.export-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 230px;
+  display: grid; padding: 4px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.export-list button {
+  display: grid; gap: 1px; text-align: left; border: none; background: none; border-radius: 6px; padding: 7px 10px;
+}
+.export-list button:hover { background: var(--select-soft); }
+.export-list button span { color: var(--muted); font-size: 11.5px; }
 .badge-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
 
 .chip-filter {
@@ -99,6 +123,15 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   background: var(--select-soft); color: var(--primary); font-size: 12px; font-weight: 600;
 }
 .chip-filter button { border: none; background: none; color: inherit; padding: 0 6px; }
+#filterChips { display: contents; }
+.filter-bar { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; max-width: 900px; color: var(--muted); }
+.filter-bar input {
+  flex: 1; min-width: 0; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: 12.5px var(--mono);
+}
+.filter-bar input.bad { border-color: #d9480f; }
+.filter-bar button { font-size: 12.5px; padding: 4px 12px; }
+.filter-error { color: #b54708; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
 .tabs { display: flex; gap: 2px; margin-top: 8px; }
 .tabs button {
   border: none; background: none; border-radius: 0;

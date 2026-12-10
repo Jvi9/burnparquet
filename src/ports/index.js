@@ -8,7 +8,9 @@
  * @property {number} [size]
  * @property {() => Promise<File>} getFile
  * @property {(ext: string) => Promise<File|null>} [sibling]  a file next to it with the same name and this
- *           extension (a shapefile's .dbf, .prj), or null. Added by the shell from the list the entry came in.
+ *           extension (a shapefile's .dbf, .prj), or null. Added by the shell from the list the entry came in,
+ *           unless the source set its own (a URL's siblings are the same URL with another extension).
+ * @property {string} [url]  set when the file is read over HTTP (adapters/sources/url.js)
  */
 
 /**
@@ -41,7 +43,7 @@
  * @property {(start: number, end: number) => Promise<object[]>} [readRows]
  * @property {(names: string[]) => Promise<object[]>} [readColumns]  optional: every row, only these
  *           columns. Used for the whole-file item check; offer it only when it is much cheaper than readRows.
- * @property {object} [meta]          format facts: { metadata, kv, geoMeta } for Parquet
+ * @property {Record<string, any>} [meta] format facts: { metadata, kv, geoMeta } for Parquet
  * @property {string} [documentKind]  'json' | 'text' for documents
  * @property {*} [data]               the document content
  */
@@ -60,6 +62,17 @@
  */
 
 /**
+ * ExporterPort: one per output format. Turns the visible rows (core/export.js exportTable) into a file.
+ * @typedef {object} Exporter
+ * @property {string} id
+ * @property {string} label           menu text, e.g. 'CSV'
+ * @property {string} ext             file extension without the dot
+ * @property {string} [hint]          one line under the label: what the file keeps or drops
+ * @property {(table: import('../core/export.js').ExportTable) => boolean} supports
+ * @property {(table: import('../core/export.js').ExportTable) => Promise<Blob>} write
+ */
+
+/**
  * ClipboardPort.
  * @typedef {object} Clipboard
  * @property {(text: string, label?: string) => Promise<void>} copy   copies and tells the user
@@ -68,7 +81,7 @@
 /**
  * PanelPort: one section of the app. Lives in src/features/<id>/index.js.
  * @typedef {object} Panel
- * @property {string} id                         'map' | 'table' | 'charts' | 'overview' | 'record'
+ * @property {string} id                         'map' | 'table' | 'charts' | 'summary' | 'overview' | 'record'
  * @property {string} title                      tab label
  * @property {'tab'|'drawer'} slot
  * @property {(state: AppState) => boolean} supports  shown only when true (for example: map needs geometry)

@@ -10,14 +10,19 @@ import { ndjsonReader } from './adapters/readers/ndjson.js'
 import { createProj4Projection } from './adapters/projection/proj4.js'
 import { createLocalSource } from './adapters/sources/local.js'
 import { listSamples } from './adapters/sources/samples.js'
+import { createUrlSource } from './adapters/sources/url.js'
 import { createLocalPrefs } from './adapters/prefs/local-storage.js'
 import { writeClipboard } from './adapters/clipboard.js'
+import { csvExporter } from './adapters/writers/csv.js'
+import { geojsonExporter } from './adapters/writers/geojson.js'
+import { parquetExporter } from './adapters/writers/parquet.js'
 import { toast } from './ui/toast.js'
 import { createShell } from './shell/shell.js'
 import { createMapPanel } from './features/map/index.js'
 import { createTablePanel } from './features/table/index.js'
 import { createChartsPanel } from './features/charts/index.js'
 import { createOverviewPanel } from './features/overview/index.js'
+import { createSummaryPanel } from './features/summary/index.js'
 import { createRecordPanel } from './features/record/index.js'
 
 // Driven side: file formats and coordinate systems.
@@ -26,16 +31,17 @@ const prefs = createLocalPrefs()
 const app = createApp({ readers, projection: createProj4Projection(), prefs })
 
 // Sections, in tab order. The first one that supports a file opens first.
-const panels = [createMapPanel(), createTablePanel(), createChartsPanel(), createOverviewPanel(), createRecordPanel()]
+const panels = [createMapPanel(), createTablePanel(), createChartsPanel(), createSummaryPanel(), createOverviewPanel(), createRecordPanel()]
 
 const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id))
 createShell({
   app,
   panels,
-  sources: [createLocalSource({ folderButton: $('pickFolder'), filesButton: $('pickFiles'), input: $('fileInput'), dropOverlay: $('dropOverlay'), onError: toast })],
+  sources: [createLocalSource({ folderButton: $('pickFolder'), filesButton: $('pickFiles'), input: $('fileInput'), dropOverlay: $('dropOverlay'), onError: toast }), createUrlSource({ form: $('urlForm'), onError: toast })],
   listSamples,
   isSupported: name => readers.some(r => r.accepts(name)),
   prefs,
+  exporters: [csvExporter, geojsonExporter, parquetExporter],
   clipboard: {
     async copy(text, label = 'Copied') {
       toast((await writeClipboard(text)) ? `${label} to clipboard` : 'Clipboard is not available here')

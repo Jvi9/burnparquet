@@ -108,8 +108,10 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     if (!vals.length) return dataColor()
     let min = Infinity, max = -Infinity
     for (const v of vals) { if (v < min) min = v; if (v > max) max = v }
+    const derived = layer.derived?.find(d => d.value === colorCol)
+    if (derived?.diverging) { const a = Math.max(Math.abs(min), Math.abs(max)) || 1; min = -a; max = a } // change around zero
     const distinct = new Set(vals.slice(0, 50_000)).size
-    const RAMP = rampColors(colorCol, distinct)
+    const RAMP = derived?.diverging ? getPalette(ROLES.diverging, 9) : rampColors(colorCol, distinct)
     renderLegend(min, max, RAMP)
     if (min === max) return RAMP[Math.floor(RAMP.length / 2)]
     const stops = RAMP.flatMap((c, i) => [min + ((max - min) * i) / (RAMP.length - 1), c])
@@ -119,7 +121,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   function renderLegend(min, max, ramp) {
     ui.legend.hidden = false
     ui.legend.innerHTML = `<div class="legend-title"></div><div class="legend-ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div><div class="legend-scale"><span>${formatNumber(min)}</span><span>${formatNumber(max)}</span></div>`
-    ui.legend.querySelector('.legend-title').textContent = colorCol
+    ui.legend.querySelector('.legend-title').textContent = ui.colorBy.selectedOptions[0]?.textContent ?? colorCol
   }
 
   function renderItemLegend() {
@@ -376,7 +378,8 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     colorCol = ui.colorBy.value
     if (layer) {
       for (const f of layer.features) {
-        f.properties.v = colorCol && colorCol !== ITEM ? layer.getValue(f.id, colorCol) : undefined
+        const derived = layer.derived?.find(d => d.value === colorCol)
+        f.properties.v = derived ? derived.get(f.id) ?? undefined : colorCol && colorCol !== ITEM ? layer.getValue(f.id, colorCol) : undefined
         f.properties.c = colorCol === ITEM ? layer.itemColor(f.id) : undefined
       }
     }
@@ -444,16 +447,20 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       if (pendingFit && layer?.extent && map.getSource('data')) { pendingFit = false; fitTo(layer.extent) }
     },
     /** layer: { features, bboxes, extent, projection, crs, numericColumns, getValue,
-     *          items?: [{name, color}], itemTitle?, itemColor?(rid), itemNote? } or null */
+     *          items?: [{name, color}], itemTitle?, itemColor?(rid), itemNote?,
+     *          derived?: [{ value, label, diverging?, get(rid) }] (more "Colour by" choices) } or null */
     setLayer(next, { fit = true } = {}) {
       layer = next
       visible = null
       selected = null
       pendingFly = null
       const grouped = !!layer?.items?.length
-      const keep = layer?.numericColumns.includes(colorCol) ? colorCol : grouped ? ITEM : ''
+      const derived = layer?.derived ?? []
+      const keep = layer?.numericColumns.includes(colorCol) || derived.some(d => d.value === colorCol) ? colorCol : grouped ? ITEM : ''
       const itemOption = grouped ? [new Option(`Item (${layer.itemTitle})`, ITEM)] : []
-      ui.colorBy.replaceChildren(new Option('Single colour', ''), ...itemOption, ...(layer?.numericColumns ?? []).map(c => new Option(c, c)))
+      // Items show their latest row, so a measure colours each item by its latest value.
+      const measureOptions = (layer?.numericColumns ?? []).map(c => new Option(grouped && layer.itemNote ? `${c} (latest)` : c, c))
+      ui.colorBy.replaceChildren(new Option('Single colour', ''), ...itemOption, ...measureOptions, ...derived.map(d => new Option(d.label, d.value)))
       ui.colorBy.value = keep
       ui.colorBy.dispatchEvent(new Event('change'))
       for (const sel of [ui.gotoCrs, ui.pasteCrs]) {
