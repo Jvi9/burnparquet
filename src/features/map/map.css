@@ -34,6 +34,12 @@
 .legend-title { font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
 .legend-ramp { height: 10px; border-radius: 3px; }
 .legend-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.map-card.feature { left: 10px; bottom: 44px; width: 300px; }
+.feature-head { display: flex; justify-content: space-between; align-items: center; }
+.feature-head h4 { margin: 0; }
+.feature-head button { padding: 0 6px; }
+.feature-summary { color: var(--muted); font: 11.5px var(--mono); margin-top: 2px; }
+.map-card.feature select { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); padding: 2px; }
 .coords {
   position: absolute; left: 10px; bottom: 10px; z-index: 2; cursor: copy;
   padding: 4px 10px; border-radius: 5px; font: 11.5px var(--mono);

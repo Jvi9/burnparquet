@@ -1,11 +1,14 @@
 // MAP · the data on a map.
 // Shows:    features reprojected to lon/lat; cursor coordinates (lon/lat + file CRS); bbox drawing,
-//           typing and filtering; basemap switcher; colour by a numeric column; the selected feature.
+//           typing and filtering; basemap switcher; colour by a numeric column; the selected feature,
+//           with its geometry copied as WKT or WKB (hex) in WGS84 or the file's CRS.
 // Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON).
 // Listens:  dataset, rows, view, bbox, selection, theme.
 // Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn).
 // MapLibre is heavy, so map-view.js is imported only the first time the map is shown.
 import './map.css'
+import { mapCoordinates, geometrySummary } from '../../core/geo.js'
+import { toWkt, toWkbHex } from '../../core/wkt.js'
 
 const TEMPLATE = `
   <div class="map-wrap">
@@ -35,8 +38,18 @@ const TEMPLATE = `
       <label class="check"><input type="checkbox" id="bboxFilter"> Only show rows inside</label>
       <div class="row">
         <button id="bboxCopyWkt">Copy WKT</button>
+        <button id="bboxCopyWkb" title="ISO WKB, little-endian, as hex">Copy WKB</button>
         <button id="bboxZoom">Zoom</button>
         <button id="bboxClear">Clear</button>
+      </div>
+    </div>
+    <div id="featurePanel" class="map-card feature" hidden>
+      <div class="feature-head"><h4 id="featureTitle"></h4><button id="featureClose" title="Clear the selection">✕</button></div>
+      <div id="featureSummary" class="feature-summary"></div>
+      <div class="row">
+        <select id="featureCrs" title="Coordinates to copy"></select>
+        <button id="featureCopyWkt">Copy WKT</button>
+        <button id="featureCopyWkb" title="ISO WKB, little-endian, as hex">Copy WKB</button>
       </div>
     </div>
     <div id="mapLegend" class="map-card legend" hidden></div>
@@ -53,10 +66,46 @@ function layerFrom(state) {
   }
 }
 
+/** Geometry of the selected row in WGS84 ('wgs84') or as stored in the file ('native'). */
+function selectedGeometry(state, crs) {
+  const rid = state.selection?.rid
+  const g = rid === undefined ? null : state.rows[rid]?.[state.geo?.column]
+  if (!g?.type) return null
+  const p = state.geo.projection
+  return crs === 'native' || !p || p.identity ? g : mapCoordinates(g, p.forward)
+}
+
 /** @returns {import('../../ports/index.js').Panel} */
 export function createMapPanel() {
   let root, ctx
   let viewPromise = null
+  let current = null // latest state, for the copy buttons
+  const $ = id => root.querySelector(`#${id}`)
+
+  function copyGeometry(format) {
+    const crs = $('featureCrs').value || 'wgs84'
+    const g = selectedGeometry(current, crs)
+    if (!g) return
+    // lon/lat: 7 decimals (~1 cm); projected metres: 3 decimals (1 mm)
+    const text = format === 'wkb' ? toWkbHex(g) : toWkt(g, crs === 'native' ? 3 : 7)
+    ctx.clipboard.copy(text, `${format.toUpperCase()} copied`)
+  }
+
+  function renderFeature(state) {
+    const panel = $('featurePanel')
+    const g = state.selection ? state.rows[state.selection.rid]?.[state.geo?.column] : null
+    panel.hidden = !g?.type
+    if (panel.hidden) return
+    $('featureTitle').textContent = `Row ${(state.selection.rid + 1).toLocaleString('en-US')}`
+    $('featureSummary').textContent = geometrySummary(g)
+    const sel = $('featureCrs')
+    const p = state.geo.projection
+    const options = !p || p.identity ? [['wgs84', 'WGS84 (lon/lat)']] : [['wgs84', 'WGS84 (lon/lat)'], ['native', state.geo.crs?.label ?? 'File CRS']]
+    const keep = sel.value
+    sel.replaceChildren(...options.map(([v, t]) => new Option(t, v)))
+    sel.value = options.some(([v]) => v === keep) ? keep : 'wgs84'
+    sel.hidden = options.length === 1
+  }
 
   function getView() {
     viewPromise ??= import('./map-view.js').then(({ createMapView }) => createMapView(root, {
@@ -77,12 +126,17 @@ export function createMapPanel() {
       root = el
       ctx = context
       el.innerHTML = TEMPLATE
+      $('featureCopyWkt').onclick = () => copyGeometry('wkt')
+      $('featureCopyWkb').onclick = () => copyGeometry('wkb')
+      $('featureClose').onclick = () => ctx.app.select(null)
     },
     async show() {
       const mv = await getView()
       mv.show()
     },
     async update(state, changes) {
+      current = state
+      if (['selection', 'dataset', 'rows'].some(c => changes.has(c))) renderFeature(state)
       const mv = await getView()
       if (changes.has('dataset') || changes.has('rows')) {
         mv.setLayer(layerFrom(state), { fit: changes.has('dataset') })

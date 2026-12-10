@@ -3,11 +3,12 @@
 import { Map as MlMap, NavigationControl, ScaleControl, AttributionControl, setWorkerUrl } from 'maplibre-gl'
 import workerCode from 'virtual:maplibre-worker'
 import { BASEMAPS, DEFAULT_BASEMAP } from './basemaps.js'
+import { toWkbHex } from '../../core/wkt.js'
 import { bboxToWkt, parseBbox, transformBbox, isLonLatBbox } from '../../core/geo.js'
 import { formatNumber } from '../../core/format.js'
 import { toast } from '../../ui/toast.js'
 import { cssVar } from '../../ui/tokens.js'
-import { getPalette, ROLES, sequentialFor } from '../../ui/palettes.js'
+import { getPalette, ROLES, rampColors } from '../../ui/palettes.js'
 
 // The worker is bundled into the app so the page also works as a single offline file.
 setWorkerUrl(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' })))
@@ -15,7 +16,6 @@ setWorkerUrl(URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript
 // Data colours come from the dmsk-knife palettes; the selection colour is chrome, so it follows the theme.
 const dataColor = () => getPalette(ROLES.series, 1)[0]
 const selectColor = () => cssVar('--map-select') || '#ffa000'
-const rampFor = col => getPalette(sequentialFor(col), 7)
 const POLY = ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]]
 const LINE = ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]]
 const POINT = ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]]
@@ -97,16 +97,17 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     if (!vals.length) return dataColor()
     let min = Infinity, max = -Infinity
     for (const v of vals) { if (v < min) min = v; if (v > max) max = v }
-    renderLegend(min, max)
-    const RAMP = rampFor(colorCol)
-    if (min === max) return RAMP[3]
+    const distinct = new Set(vals.slice(0, 50_000)).size
+    const RAMP = rampColors(colorCol, distinct)
+    renderLegend(min, max, RAMP)
+    if (min === max) return RAMP[Math.floor(RAMP.length / 2)]
     const stops = RAMP.flatMap((c, i) => [min + ((max - min) * i) / (RAMP.length - 1), c])
     return ['case', ['==', ['typeof', ['get', 'v']], 'number'], ['interpolate', ['linear'], ['get', 'v'], ...stops], '#9ca3af']
   }
 
-  function renderLegend(min, max) {
+  function renderLegend(min, max, ramp) {
     ui.legend.hidden = false
-    ui.legend.innerHTML = `<div class="legend-title"></div><div class="legend-ramp" style="background:linear-gradient(90deg,${rampFor(colorCol).join(',')})"></div><div class="legend-scale"><span>${formatNumber(min)}</span><span>${formatNumber(max)}</span></div>`
+    ui.legend.innerHTML = `<div class="legend-title"></div><div class="legend-ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div><div class="legend-scale"><span>${formatNumber(min)}</span><span>${formatNumber(max)}</span></div>`
     ui.legend.querySelector('.legend-title').textContent = colorCol
   }
 
@@ -293,6 +294,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   $('bboxCopyWgs').onclick = () => copyText(fmtBbox(bbox, 6), 'BBox copied')
   $('bboxCopyNative').onclick = () => { const nb = nativeBbox(); if (nb) copyText(fmtBbox(nb, 2), 'BBox copied') }
   $('bboxCopyWkt').onclick = () => copyText(bboxToWkt(bbox.map(v => +v.toFixed(6))), 'WKT copied')
+  $('bboxCopyWkb').onclick = () => copyText(toWkbHex(bboxPolygon(bbox).geometry), 'WKB copied')
   $('bboxZoom').onclick = () => fitTo(bbox)
   $('bboxClear').onclick = () => { ui.bboxFilter.checked = false; setBbox(null) }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && drawing) { stopDrawing(); pushBbox() } })

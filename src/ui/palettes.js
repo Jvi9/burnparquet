@@ -15,6 +15,10 @@ export const PALETTES = {
   water_cyan_10: { kind: 'sequential', use: 'water graphs', colors: ['#3fc1c0', '#20bac5', '#00b2ca', '#04a6c2', '#0899ba', '#0f80aa', '#16679a', '#1a5b92', '#1c558e', '#1d4e89'] },
   greens_mint_9: { kind: 'sequential', use: 'heatmaps, densities (default sequential)', colors: ['#d8f3dc', '#b7e4c7', '#95d5b2', '#74c69d', '#52b788', '#40916c', '#2d6a4f', '#1b4332', '#081c15'] },
   greens_teal_10: { kind: 'sequential', use: 'vegetation graphs', colors: ['#99e2b4', '#88d4ab', '#78c6a3', '#67b99a', '#56ab91', '#469d89', '#358f80', '#248277', '#14746f', '#036666'] },
+  // Multi-hue ramps built from the matte seeds above: every step changes hue, not only lightness,
+  // so neighbouring values stay apart on a map. Low → high.
+  matte_spectral: { kind: 'sequential', use: 'colour by a value (default ramp)', colors: ['#29335c', '#084c61', '#177e89', '#52b788', '#a8c686', '#ffc857', '#f3a712', '#e4572e', '#db3a34'] },
+  water_spectral: { kind: 'sequential', use: 'water values, dry → wet', colors: ['#db3a34', '#f3a712', '#ffc857', '#a8c686', '#3fc1c0', '#0899ba', '#1976d2', '#1d4e89', '#29335c'] },
   blue_purple: { kind: 'sequential', use: 'soft backgrounds', colors: ['#b0d3ee', '#a1c7ea', '#91b2ea', '#a5b0e3', '#beafdd'] },
 }
 
@@ -22,8 +26,8 @@ export const PALETTES = {
 export const ROLES = {
   series: 'matte_1', // chart lines, items
   categories: 'matte_2', // map categories, KML overlays
-  sequential: 'greens_mint_9', // colour by a value
-  water: 'water_blues_10', // colour by a value whose column looks water-related
+  sequential: 'matte_spectral', // colour by a value
+  water: 'water_spectral', // colour by a value whose column looks water-related
   diverging: 'water_red_blue', // change around zero
 }
 
@@ -105,7 +109,16 @@ export function getPalette(name, n) {
   return out
 }
 
-/** Sequential palette for colouring by a value: water-like columns get blues. */
+/**
+ * Colours for a value ramp. The ramp always spans every hue of the palette; more distinct values
+ * get more colour stops (3 to 9), so a column with few values gets a few far-apart colours.
+ */
+export function rampColors(columnName, distinct) {
+  const n = Math.max(3, Math.min(9, distinct || 9))
+  return getPalette(sequentialFor(columnName), n)
+}
+
+/** Sequential palette for colouring by a value: water-like columns run warm (dry) to blue (wet). */
 export function sequentialFor(columnName) {
   return /water|level|flow|depth|rain|precip|caudal|nivel|agua|lluvia/i.test(columnName ?? '') ? ROLES.water : ROLES.sequential
 }

@@ -72,6 +72,34 @@ test('selecting a table row selects it on the map and in the record panel', asyn
   assert.equal(await state(() => window.burnparquet.state.selection?.rid), 39)
 })
 
+test('the selected feature copies as WKT and WKB, in WGS84 or the file CRS', async () => {
+  await page.waitForSelector('#featurePanel:not([hidden])')
+  assert.match(await page.textContent('#featureTitle'), /Row 40/)
+  await page.click('#featureCopyWkt')
+  await page.waitForTimeout(200)
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^(MULTI)?POLYGON \(\(\(?-68\.\d+ -2\d\.\d+/)
+  await page.selectOption('#featureCrs', 'native')
+  await page.click('#featureCopyWkt')
+  await page.waitForTimeout(200)
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^(MULTI)?POLYGON \(\(\(?\d{6}(\.\d+)? \d{7}/)
+  await page.click('#featureCopyWkb')
+  await page.waitForTimeout(200)
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^01(03|06)000000[0-9A-F]+$/)
+  await page.click('#featureClose')
+  assert.equal(await state(() => window.burnparquet.state.selection), null)
+})
+
+test('colour by a value uses a multi-hue ramp', async () => {
+  await open('wells_points_wgs84.parquet')
+  await page.click('.tabs button[data-tab="map"]')
+  await page.waitForTimeout(1500)
+  const col = await page.$eval('#colorBySelect', s => [...s.options].map(o => o.value).find(v => v))
+  await page.selectOption('#colorBySelect', col)
+  await page.waitForSelector('#mapLegend:not([hidden])')
+  const bg = await page.$eval('.legend-ramp', d => d.style.background)
+  assert.ok((bg.match(/rgb\(/g) ?? []).length >= 3, bg)
+})
+
 test('long-format telemetry is pivoted and charted', async () => {
   await open('telemetry_long.parquet')
   assert.equal(await state(() => window.burnparquet.state.rows.length), 720)
