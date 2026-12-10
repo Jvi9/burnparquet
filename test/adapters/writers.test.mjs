@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createApp } from '../../src/core/app.js'
 import { exportTable, kindOf } from '../../src/core/export.js'
+import { tableOf } from '../../src/core/columns.js'
 import { parquetReader, openParquet } from '../../src/adapters/readers/parquet.js'
 import { csvReader, csvSource } from '../../src/adapters/readers/csv.js'
 import { createProj4Projection } from '../../src/adapters/projection/proj4.js'
@@ -96,8 +97,8 @@ test('geometry is stored once: projected rows read it back from the features, lo
   await app.openEntry(sampleEntry('concessions_polygons_utm19s.parquet'))
   let s = app.store.get()
   const raw = await (await openParquet(new File([readFileSync(new URL('../../samples/concessions_polygons_utm19s.parquet', import.meta.url))], 'c.parquet'))).readRows(0, 80)
-  const d = Object.getOwnPropertyDescriptor(s.rows[0], 'geometry')
-  assert.equal(typeof d.get, 'function', 'a getter, not a second copy')
+  const stored = (rid) => tableOf(s.rows[0]).cols.get('geometry').data[rid]
+  assert.equal(typeof stored(0)?.fn, 'function', 'computed on read, not a second copy')
   const [x0, y0] = raw[0].geometry.coordinates[0][0]
   const [x1, y1] = s.rows[0].geometry.coordinates[0][0]
   assert.ok(Math.abs(x0 - x1) < 1e-5 && Math.abs(y0 - y1) < 1e-5, `${x0},${y0} vs ${x1},${y1}`)
@@ -107,7 +108,7 @@ test('geometry is stored once: projected rows read it back from the features, lo
   assert.equal(s.rows.length, 80)
   assert.equal(s.geo.allFeatures[0], first, 'earlier features are kept, not rebuilt')
   assert.equal(s.geo.bboxes.length, 80)
-  assert.equal(typeof Object.getOwnPropertyDescriptor(s.rows[79], 'geometry').get, 'function')
+  assert.equal(typeof stored(79)?.fn, 'function')
   // Lon/lat files keep one shared object: no getter needed.
   const wells = await openSample('wells_points_wgs84.parquet')
   const w = wells.store.get()

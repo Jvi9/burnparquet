@@ -242,3 +242,32 @@ console.log('samples/station.json')
   writeFileSync(new URL('river_gauges_daily.csv', OUT), lines.join('\n') + '\n')
   console.log('samples/river_gauges_daily.csv')
 }
+
+// 8. GeoParquet, moving items: drifting buoys off Antofagasta, a fix every 2 hours for 5 days. Each
+//    buoy drifts with its own current plus a tidal wobble; for the map's time slider.
+{
+  const buoys = Array.from({ length: 4 }, (_, k) => ({
+    id: `BUOY-${String(k + 1).padStart(2, '0')}`,
+    at: [-70.75 - k * 0.12, -23.55 - k * 0.08],
+    drift: [between(-0.012, -0.004), between(-0.01, 0.006)],
+    sst: between(15.5, 17.5),
+  }))
+  const t0 = Date.UTC(2026, 2, 10)
+  const ts = [], id = [], sst = [], wave = [], geoms = []
+  for (let h = 0; h < 5 * 24; h += 2) {
+    for (const b of buoys) {
+      b.at = [b.at[0] + b.drift[0] + 0.004 * Math.sin(h / 6.2), b.at[1] + b.drift[1] + 0.003 * Math.cos(h / 6.2)]
+      ts.push(new Date(t0 + h * 3600_000)); id.push(b.id)
+      sst.push(round(b.sst + 0.6 * Math.sin(((h - 15) / 24) * 2 * Math.PI) - h * 0.004 + between(-0.1, 0.1), 2))
+      wave.push(round(1.2 + 0.5 * Math.sin(h / 17) + between(-0.15, 0.15), 2))
+      geoms.push({ type: 'Point', coordinates: b.at.map(v => round(v, 5)) })
+    }
+  }
+  write('buoys_drifting.parquet', [
+    { name: 'buoy_id', data: id, type: 'STRING' },
+    { name: 'timestamp', data: ts, type: 'TIMESTAMP' },
+    { name: 'sea_temp_c', data: sst, type: 'DOUBLE' },
+    { name: 'wave_height_m', data: wave, type: 'DOUBLE' },
+    { name: 'geometry', data: geoms.map(geojsonToWkb), type: 'BYTE_ARRAY' },
+  ], geoMetadata(geoms, ['Point'], undefined))
+}

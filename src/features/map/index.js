@@ -5,6 +5,8 @@
 //           items: their latest value, or their trend per day over the last week); the selected feature,
 //           with its geometry copied as WKT or WKB (hex) in WGS84 or the file's CRS. Files with several
 //           items show one feature per item at its latest row, coloured like the item's chart line.
+//           Items over time get a time slider (core/replay.js): each item at its last reading at or
+//           before the chosen time, with the track behind moving items; play, or back to "Latest".
 //           A paste bar draws WKT / EWKT / hex WKB shapes on top (lon/lat or the file's CRS); they stay
 //           while the app is open, across files and basemaps, and are never saved.
 // Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON).
@@ -16,7 +18,8 @@ import { mapCoordinates, geometrySummary } from '../../core/geo.js'
 import { toWkt, toWkbHex } from '../../core/wkt.js'
 import { itemKey, itemName } from '../../core/shape.js'
 import { bboxSummary, itemTrends, TREND_DAYS } from '../../core/aggregate.js'
-import { escapeHtml, formatCount, formatNumber } from '../../core/format.js'
+import { buildReplay } from '../../core/replay.js'
+import { escapeHtml, formatCount, formatDate, formatNumber } from '../../core/format.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
 import { icon } from '../../ui/icons.js'
 
@@ -73,6 +76,13 @@ const TEMPLATE = `
     <div id="mapLegend" class="map-card legend" hidden></div>
     <div id="mapNote" class="map-note" hidden></div>
     <div id="mapItemNote" class="map-item-note" hidden></div>
+    <div id="replayBar" class="map-card replay" hidden>
+      <span class="replay-label">${icon('clock', 12)} Time</span>
+      <button id="replayPlay" title="Play">${icon('play', 12)}</button>
+      <input type="range" id="replaySlider" min="0" value="0" aria-label="Time">
+      <span id="replayTime" class="replay-time"></span>
+      <button id="replayLatest" title="Back to each item's latest reading">Latest</button>
+    </div>
     <div id="cursorCoords" class="coords" title="Click to copy lon, lat">Move the cursor over the map</div>
   </div>`
 
@@ -135,6 +145,59 @@ export function createMapPanel() {
   let current = null // latest state, for the copy buttons
   const $ = id => root.querySelector(`#${id}`)
 
+  // ---- time slider (core/replay.js) ----
+  let replay = null // built from the rows in view
+  let stop = null // index into replay.times, or null for each item's latest reading
+  let timer = null
+  const PLAY_MS = 15_000 // a whole replay takes about this long
+  const TICK_MS = 80
+
+  function rebuildReplay(state) {
+    replay = buildReplay(state.rows, state.view, state.shape, state.geo)
+    const bar = $('replayBar')
+    bar.hidden = !replay || replay.times.length < 2
+    if (bar.hidden) { pause(); stop = null; return }
+    const slider = $('replaySlider')
+    slider.max = String(replay.times.length - 1)
+    if (stop !== null) stop = Math.min(stop, replay.times.length - 1)
+  }
+
+  async function applyStop() {
+    const mv = await getView()
+    const slider = $('replaySlider')
+    root.classList.toggle('replaying', stop !== null)
+    if (!replay || stop === null) {
+      mv.setReplay(null)
+      if (replay) slider.value = slider.max
+      $('replayTime').textContent = 'latest reading of each item'
+      return
+    }
+    const t = replay.times[stop]
+    slider.value = String(stop)
+    $('replayTime').textContent = formatDate(new Date(t))
+    mv.setReplay({ features: replay.at(t), trails: replay.trail(t), rids: replay.rids })
+  }
+
+  function pause() {
+    if (timer) clearInterval(timer)
+    timer = null
+    if (root) $('replayPlay').innerHTML = icon('play', 12)
+  }
+
+  function play() {
+    if (!replay) return
+    const last = replay.times.length - 1
+    if (stop === null || stop >= last) stop = 0
+    const step = Math.max(1, Math.ceil(replay.times.length / (PLAY_MS / TICK_MS)))
+    $('replayPlay').innerHTML = icon('pause', 12)
+    timer = setInterval(() => {
+      stop = Math.min(last, stop + step)
+      applyStop()
+      if (stop >= last) pause()
+    }, TICK_MS)
+    applyStop()
+  }
+
   function copyGeometry(format) {
     const crs = $('featureCrs').value || 'wgs84'
     const g = selectedGeometry(current, crs)
@@ -186,6 +249,9 @@ export function createMapPanel() {
       $('featureCopyWkt').onclick = () => copyGeometry('wkt')
       $('featureCopyWkb').onclick = () => copyGeometry('wkb')
       $('featureClose').onclick = () => ctx.app.select(null)
+      $('replaySlider').oninput = e => { pause(); stop = Number(e.target.value); applyStop() }
+      $('replayPlay').onclick = () => (timer ? pause() : play())
+      $('replayLatest').onclick = () => { pause(); stop = null; applyStop() }
     },
     async show() {
       const mv = await getView()
@@ -195,9 +261,14 @@ export function createMapPanel() {
       current = state
       if (['selection', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) renderFeature(state)
       const mv = await getView()
+      if (changes.has('dataset')) { pause(); stop = null }
       if (changes.has('dataset') || changes.has('rows') || changes.has('shape')) {
         mv.setLayer(layerFrom(state), { fit: changes.has('dataset') })
         mv.note(state.geo?.note)
+      }
+      if (['dataset', 'rows', 'view', 'shape'].some(c => changes.has(c))) {
+        rebuildReplay(state)
+        await applyStop()
       }
       if (changes.has('bbox') && !state.bbox && mv.bbox) mv.clearBbox()
       if (['bbox', 'dataset', 'rows', 'shape'].some(c => changes.has(c))) {

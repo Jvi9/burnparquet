@@ -275,6 +275,32 @@ test('a Parquet file opens from a web address with range requests', async () => 
   await page.unroute('https://data.example/**')
 })
 
+test('the time slider replays moving items with their tracks', async () => {
+  await open('buoys_drifting.parquet')
+  await page.click('#tab-map')
+  await page.waitForSelector('#replayBar:not([hidden])')
+  assert.equal(await page.textContent('#replayTime'), 'latest reading of each item')
+  await page.locator('#replaySlider').fill('10')
+  await page.waitForTimeout(300)
+  assert.equal(await page.textContent('#replayTime'), '2026-03-10 20:00:00Z')
+  const counts = await page.evaluate(() => {
+    const m = document.querySelector('#map')
+    return { replaying: m.closest('.panel').classList.contains('replaying') }
+  })
+  assert.equal(counts.replaying, true)
+  await page.click('#replayLatest')
+  assert.equal(await page.textContent('#replayTime'), 'latest reading of each item')
+})
+
+test('rows are stored by column', async () => {
+  const kinds = await state(() => {
+    const r = window.burnparquet.state.rows[0]
+    const sym = Object.getOwnPropertySymbols(Object.getPrototypeOf(r)).find(s => String(s) === 'Symbol(table)')
+    return Object.getPrototypeOf(r)[sym].stats().map(c => `${c.name}:${c.kind}`)
+  })
+  assert.deepEqual(kinds, ['buoy_id:dict', 'timestamp:date', 'sea_temp_c:num', 'wave_height_m:num', 'geometry:any'])
+})
+
 test('JSON documents open in the record view', async () => {
   await open('station.json')
   assert.equal(await state(() => window.burnparquet.state.status), 'document')

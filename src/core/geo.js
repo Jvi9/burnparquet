@@ -1,4 +1,5 @@
 // Geometry helpers: bounding boxes, reprojected features, summaries. Pure.
+import { tableOf } from './columns.js'
 // A "projection" here is the object a ProjectionPort returns: { identity, forward, inverse }.
 
 export function mapCoordinates(geom, fn) {
@@ -95,11 +96,13 @@ const tidy = v => { const k = Math.abs(v) <= 360 ? 1e9 : 1e6; return Math.round(
 export function slimGeometry(rows, geomCol, features, projection) {
   if (projection.identity) return // features share the rows' objects: nothing is stored twice
   const back = c => projection.inverse(c).map(tidy)
+  const table = tableOf(rows[0])
   for (const f of features) {
+    const lonlat = f.geometry
+    if (table) { table.setLazy(geomCol, f.id, () => mapCoordinates(lonlat, back)); continue } // core/columns.js rows
     const row = rows[f.id]
     const own = Object.getOwnPropertyDescriptor(row, geomCol)
     if (!own || own.get) continue
-    const lonlat = f.geometry
     Object.defineProperty(row, geomCol, { get: () => mapCoordinates(lonlat, back), enumerable: true, configurable: true })
   }
 }

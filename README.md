@@ -18,6 +18,7 @@ BurnParquet is for people who work with technical data (mining logs, water senso
   * **Coordinates under the cursor**, in lon/lat and in the file's own CRS. Click to copy.
   * **Bounding boxes.** Draw one on the map, or type one (in lon/lat or the file's CRS) to zoom to it. Copy it as `[minx, miny, maxx, maxy]` or WKT, and filter the table, charts and statistics to the rows inside it.
   * **Basemaps:** light, dark, streets, OpenStreetMap, topographic, satellite, a built-in **Simple world** (land and borders, works offline and is used automatically when the tiles cannot be reached), or none.
+  * **Time slider** for items measured over time: replay where each item was (with the track of moving ones, such as drifting buoys or trackers), play it, or go back to the latest readings. Colours follow the value at that time.
   * **Colour by** any numeric column, and click a feature to see its row. For sensors and other items, colour by their latest value or by their trend over the last week.
   * **What is inside a bbox:** the number of items (or rows) inside and the mean and range of each measure.
   * **No coordinate system?** A shapefile without its `.prj` (or a file whose CRS is unknown) is still drawn, in its own coordinates on a blank map, so you can see what is inside.
@@ -63,7 +64,10 @@ npm run dev       # http://localhost:8000, rebuilds on save
 npm test          # JSDoc type check (tsc) + unit tests (node:test)
 npm run build     # dist/ (website + PWA) and dist/burnparquet.html (single file); fails past the size budget
 npm run samples   # regenerate the files in samples/
+npm run e2e       # browser checks; installs Playwright into test/e2e/ the first time
 ```
+
+Loaded rows are kept by column (numbers and dates as typed arrays, repeated text as a dictionary), which takes several times less memory than one object per row.
 
 Every push runs the tests and the build on GitHub Actions (`.github/workflows/build.yml`). The single-file app is attached to each run as a download.
 

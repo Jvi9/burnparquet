@@ -2,6 +2,7 @@
 //   openEntry(entry)   open a file with the first reader that accepts it
 //   loadMore()         read the next page of rows
 import { inferColumns, columnRoles, findTimeColumn } from '../dataset.js'
+import { columnar } from '../columns.js'
 import { detectLongFormat, pivotLongToWide } from '../pivot.js'
 import { computeView } from '../view.js'
 import { detectShape } from '../shape.js'
@@ -29,7 +30,7 @@ export function openUseCases(ctx) {
         store.set({ ...reset, status: 'document', document: { kind: source.documentKind, data: source.data } }, ['status', 'dataset', 'selection', 'bbox', 'view'])
         return
       }
-      const rows = await source.readRows(0, Math.min(pageRows, source.numRows))
+      const rows = columnar(await source.readRows(0, Math.min(pageRows, source.numRows)))
       if (my !== ctx.token) return
       const dataset = await describe(source, rows, null, forcedItemCol(ctx, file, source))
       if (my !== ctx.token) return
@@ -48,7 +49,7 @@ export function openUseCases(ctx) {
     if (longKeys) {
       const pivot = pivotLongToWide(rows, longKeys)
       out = {
-        rawRows: rows, long: { keys: longKeys, variables: pivot.variables }, rows: pivot.rows,
+        rawRows: rows, long: { keys: longKeys, variables: pivot.variables }, rows: columnar(pivot.rows),
         columns: inferColumns(pivot.rows).map(c => ({ ...c, physical: '(pivoted)' })),
       }
     } else {
@@ -72,7 +73,8 @@ export function openUseCases(ctx) {
     const my = ctx.token
     const next = await src.readRows(loaded, Math.min(loaded + pageRows, src.numRows))
     if (my !== ctx.token) return
-    const dataset = await describe(src, (state.rawRows ?? state.rows).concat(next), state.geo)
+    const all = state.rawRows ?? state.rows
+    const dataset = await describe(src, all.concat(columnar(next, all)), state.geo)
     store.set({ ...dataset, view: viewOf(state, dataset) }, ['rows', 'view'])
   }
 

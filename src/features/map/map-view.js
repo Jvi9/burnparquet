@@ -47,6 +47,8 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   let pendingFly = null // row to fly to once the (hidden) map is shown
   let pasted = [] // [{ id, name, geometry (lon/lat), bbox, color }]: kept across files while the app is open
   let pastedCount = 0
+  /** Time slider: the features shown instead of layer.features, their trails, and every row in the replay. */
+  let replay = null // { features, trails, rids }
   const known = id => BASEMAPS.some(b => b.id === id)
   /** The user's own pick, or null to follow the theme. */
   const pickedBasemap = () => (known(prefs.get('basemap')) ? prefs.get('basemap') : null)
@@ -107,7 +109,8 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   function colorExpr() {
     if (!colorCol || !layer) return dataColor()
     if (colorCol === ITEM) { renderItemLegend(); return ['coalesce', ['get', 'c'], dataColor()] }
-    const vals = layer.features.map(f => f.properties.v).filter(v => typeof v === 'number' && Number.isFinite(v))
+    // While replaying, the range covers every reading, so a colour means the same value at any time.
+    const vals = (replay ? replay.rids.map(valueOf) : layer.features.map(f => f.properties.v)).filter(v => typeof v === 'number' && Number.isFinite(v))
     if (!vals.length) return dataColor()
     let min = Infinity, max = -Infinity
     for (const v of vals) { if (v < min) min = v; if (v > max) max = v }
@@ -124,7 +127,8 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   function renderLegend(min, max, ramp) {
     ui.legend.hidden = false
     ui.legend.innerHTML = `<div class="legend-title"></div><div class="legend-ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div><div class="legend-scale"><span>${formatNumber(min)}</span><span>${formatNumber(max)}</span></div>`
-    ui.legend.querySelector('.legend-title').textContent = ui.colorBy.selectedOptions[0]?.textContent ?? colorCol
+    const label = ui.colorBy.selectedOptions[0]?.textContent ?? colorCol
+    ui.legend.querySelector('.legend-title').textContent = replay ? `${label.replace(/ \(latest\)$/, '')} at the slider's time` : label
   }
 
   function renderItemLegend() {
@@ -139,7 +143,9 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   function addDataLayers() {
     if (!map.getSource('data')) map.addSource('data', { type: 'geojson', data: EMPTY })
     if (!map.getSource('bbox')) map.addSource('bbox', { type: 'geojson', data: EMPTY })
+    if (!map.getSource('trail')) map.addSource('trail', { type: 'geojson', data: EMPTY })
     const color = colorExpr()
+    map.addLayer({ id: 'trail-line', type: 'line', source: 'trail', paint: { 'line-color': ['coalesce', ['get', 'c'], dataColor()], 'line-width': 2, 'line-opacity': 0.55 } })
     const selFilter = ['==', ['get', 'rid'], selected ?? -1]
     map.addLayer({ id: 'data-fill', type: 'fill', source: 'data', filter: POLY, paint: { 'fill-color': color, 'fill-opacity': 0.35 } })
     map.addLayer({ id: 'data-line', type: 'line', source: 'data', filter: ['any', POLY, LINE], paint: { 'line-color': color, 'line-width': ['case', LINE, 2.5, 1.2] } })
@@ -172,11 +178,29 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
     if (pendingFit && layer?.extent) { pendingFit = false; fitTo(layer.extent) }
   }
 
+  /** The features on the map: the replay's when the time slider is used, else the layer's. */
+  const shown = () => replay?.features ?? layer?.features ?? []
+
   function pushData() {
     const src = map?.getSource('data')
     if (!src) return
-    const features = !layer ? [] : visible ? layer.features.filter(f => visible.has(f.id)) : layer.features
+    const features = !layer ? [] : visible ? shown().filter(f => visible.has(f.id)) : shown()
     src.setData({ type: 'FeatureCollection', features })
+    map.getSource('trail')?.setData({ type: 'FeatureCollection', features: replay?.trails ?? [] })
+  }
+
+  /** The "Colour by" value of a row. */
+  function valueOf(rid) {
+    const derived = layer.derived?.find(d => d.value === colorCol)
+    return derived ? derived.get(rid) ?? undefined : colorCol && colorCol !== ITEM ? layer.getValue(rid, colorCol) : undefined
+  }
+
+  function applyColorProps(features) {
+    for (const f of features) {
+      f.properties.v = valueOf(f.id)
+      f.properties.c = colorCol === ITEM ? layer.itemColor(f.id) : undefined
+    }
+    for (const t of replay?.trails ?? []) t.properties.c = layer.itemColor?.(t.properties.rid) ?? undefined
   }
 
   function refreshColors() {
@@ -388,17 +412,11 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
   ui.basemap.onchange = () => setBasemap(ui.basemap.value)
   ui.colorBy.onchange = () => {
     colorCol = ui.colorBy.value
-    if (layer) {
-      for (const f of layer.features) {
-        const derived = layer.derived?.find(d => d.value === colorCol)
-        f.properties.v = derived ? derived.get(f.id) ?? undefined : colorCol && colorCol !== ITEM ? layer.getValue(f.id, colorCol) : undefined
-        f.properties.c = colorCol === ITEM ? layer.itemColor(f.id) : undefined
-      }
-    }
+    if (layer) applyColorProps(shown())
     pushData()
     refreshColors()
   }
-  ui.fit.onclick = () => fitTo(visible && layer ? extentOf(layer.features.filter(f => visible.has(f.id))) : layer?.extent)
+  ui.fit.onclick = () => fitTo(visible && layer ? extentOf(shown().filter(f => visible.has(f.id))) : replay ? extentOf([...shown(), ...replay.trails]) : layer?.extent)
   ui.draw.onclick = () => (drawing ? stopDrawing() : startDrawing())
   ui.goto.onclick = () => { ui.gotoForm.hidden = !ui.gotoForm.hidden; if (!ui.gotoForm.hidden) ui.gotoInput.focus() }
   ui.gotoForm.onsubmit = e => {
@@ -463,6 +481,7 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
      *          derived?: [{ value, label, diverging?, get(rid) }] (more "Colour by" choices) } or null */
     setLayer(next, { fit = true } = {}) {
       layer = next
+      replay = null
       visible = null
       selected = null
       pendingFly = null
@@ -514,6 +533,16 @@ export function createMapView(root, { onSelect, onBboxChange, clipboard, prefs }
       else pendingFly = rid
     },
     refreshTheme,
+    /**
+     * Show where items were at a time (core/replay.js) instead of their latest rows; null goes back.
+     * @param {{ features: any[], trails: any[], rids: number[] } | null} next
+     */
+    setReplay(next) {
+      replay = next && layer ? next : null
+      if (layer) applyColorProps(shown())
+      pushData()
+      refreshColors()
+    },
     note(text) {
       ui.mapNote.hidden = !text
       ui.mapNote.innerHTML = text ? `<span>${escapeHtml(text)}</span><button title="Hide this note">${icon('close', 11)}</button>` : ''

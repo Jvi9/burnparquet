@@ -1,6 +1,6 @@
 // ReaderPort for CSV and TSV. The file is read as a stream and split into fields chunk by chunk (the
-// whole text is never held as one string); each page of rows is typed only when it is read.
-// CSV has no index, so every line is still read once on open, to count the rows and type the columns.
+// whole text is never held as one string), then typed into columns (core/columns.js) batch by batch,
+// dropping each line's strings as it goes. CSV has no index, so every line is read once on open.
 //   delimiter  sniffed from the first lines: , ; tab |
 //   types      per column from its first 2,000 non-empty values, wherever they are in the file (n/a, NA,
 //              NaN, null, none and - count as empty): numbers (also "3,5" when the delimiter is ;),
@@ -9,6 +9,7 @@
 //              without one, a lon/lat pair of columns becomes points. EWKT/EWKB SRID sets the CRS,
 //              otherwise lon/lat (OGC:CRS84) is assumed
 import { parseWkt, parseWkbHex } from '../../core/wkt.js'
+import { createTable } from '../../core/columns.js'
 
 /** @type {import('../../ports/index.js').Reader} */
 export const csvReader = {
@@ -193,7 +194,7 @@ export function csvSource(text, name = 'data.csv') {
   return csvTable(parseCsv(text, d), d, () => text)
 }
 
-/** Types the columns, finds the geometry, and serves the rows in pages, typing each page when read. */
+/** Types the columns, finds the geometry, and serves the rows in pages. `table` is consumed. */
 function csvTable(table, d, textOf) {
   if (!table.length) return { kind: 'document', documentKind: 'text', data: textOf() }
   // Header: names made unique and non-empty.
@@ -204,7 +205,8 @@ function csvTable(table, d, textOf) {
     seen.set(base, k + 1)
     return k ? `${base}_${k + 1}` : base
   })
-  const body = table.slice(1)
+  table.shift() // the header; the rest is the body, freed line by line as it is typed
+  const body = table
   // Up to TYPE_SAMPLE non-empty values per column, from anywhere in the file: a column that is empty in
   // its first rows and filled further down must not be typed "null" (that would drop its values).
   const raw = names.map((_, c) => {
@@ -238,7 +240,7 @@ function csvTable(table, d, textOf) {
   const pointName = lonIdx >= 0 ? (names.includes('geometry') ? 'point_geometry' : 'geometry') : null
 
   const convert = types.map(converter)
-  const rows = new Array(body.length)
+  const numRows = body.length
   const typeRow = r => {
     const line = body[r]
     body[r] = null // the strings are not needed once the row is typed
@@ -248,12 +250,17 @@ function csvTable(table, d, textOf) {
       const v = types[c] !== 'string' && isMissing(cell) ? '' : cell
       row[names[c]] = c === geomIdx ? (parseGeometry(v)?.geometry ?? null) : convert[c](v)
     }
-    if (pointName) {
-      const x = row[names[lonIdx]], y = row[names[latIdx]]
-      row[pointName] = typeof x === 'number' && typeof y === 'number' ? { type: 'Point', coordinates: [x, y] } : null
-    }
     return row
   }
+  // Typed columns instead of string arrays; points from lon/lat are made only for the pages read.
+  const store = createTable()
+  const BATCH = 5000
+  for (let s = 0; s < numRows; s += BATCH) {
+    const batch = []
+    for (let r = s; r < Math.min(numRows, s + BATCH); r++) batch.push(typeRow(r))
+    store.append(batch)
+  }
+  body.length = 0
 
   const delimiterName = { ',': 'comma', ';': 'semicolon', '\t': 'tab', '|': 'pipe' }[d]
   const columns = names.map((n, c) => ({
@@ -265,12 +272,17 @@ function csvTable(table, d, textOf) {
     columns.push({ name: pointName, type: 'GEOMETRY', physical: `from ${names[lonIdx]}, ${names[latIdx]}`, nullable: true, isGeo: true, geoKind: 'GEOMETRY', crs: undefined, codecs: [] })
   }
   return {
-    kind: 'csv', numRows: rows.length, columns,
+    kind: 'csv', numRows, columns,
     meta: { delimiter: delimiterName, geometryFrom: pointName ? [names[lonIdx], names[latIdx]] : geomIdx >= 0 ? names[geomIdx] : null },
-    readRows: async (s, e) => {
-      const end = Math.min(e, rows.length)
-      for (let r = s; r < end; r++) rows[r] ??= typeRow(r)
-      return rows.slice(s, end)
-    },
+    readRows: async (s, e) => store.rows.slice(s, Math.min(e, numRows)).map(r => {
+      /** @type {Record<string, any>} */
+      const row = {}
+      for (const n of names) row[n] = r[n]
+      if (pointName) {
+        const x = row[names[lonIdx]], y = row[names[latIdx]]
+        row[pointName] = typeof x === 'number' && typeof y === 'number' ? { type: 'Point', coordinates: [x, y] } : null
+      }
+      return row
+    }),
   }
 }
