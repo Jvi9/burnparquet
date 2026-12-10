@@ -2,8 +2,25 @@
 
 Written by `scripts/changelog.mjs` from the git history on each `npm version`.
 
+## 0.5.0 · 2026-12-10
+
+- **Columnar rows, map time slider, lighter install**
+  - rows are stored by column (core/columns.js): numbers and dates in
+    Float64Array, repeated text as dictionary codes, booleans as bytes;
+    each row is a tiny object with shared getters, so panels read
+    row[col] as before. 4.6x less memory on a 200k x 10 sensor table.
+    Pages append to one table per file; CSV is typed into columns on open
+    and its line strings are freed as it goes
+  - map time slider for items over time (core/replay.js): each item at
+    its last reading at or before the chosen time, trails for moving
+    items, play / pause / latest, colours keep one range over the replay
+  - new sample: buoys_drifting.parquet (4 drifting buoys, 5 days)
+  - Playwright moved to test/e2e/package.json, installed only by
+    npm run e2e (node_modules 115 MB -> 96 MB); Dependabot watches it
+
 ## 0.4.0 · 2026-12-10
 
+- **BurnParquet v0.4.0**
 - **Overview histograms; files without a CRS drawn in their own coordinates**
   - overview: every measure card shows its histogram (bars, mean marked,
     range and count on hover; one bar per value for small whole numbers)
