@@ -1,0 +1,14 @@
+/* ---- record panel ---- */
+#recordPanel {
+  width: 380px; flex-shrink: 0; display: flex; flex-direction: column;
+  border-left: 1px solid var(--record-border); background: var(--record-bg); color: var(--record-text);
+}
+#recordPanel header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--record-border); }
+#recordPanel h3 { margin: 0; font-size: 14px; }
+#recordPanel button { background: var(--record-button-bg); border-color: var(--record-border); color: var(--record-text); font-size: 12px; }
+#jsonViewer { flex: 1; margin: 0; padding: 14px; overflow: auto; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.json-key { color: var(--json-key); font-weight: 700; }
+.json-string { color: var(--json-string); }
+.json-number { color: var(--json-number); }
+.json-boolean { color: var(--json-bool); }
+.json-null { color: var(--json-null); font-style: italic; }

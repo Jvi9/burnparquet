@@ -1,0 +1,96 @@
+// Browser checks of the single-file build, opened from file:// like the desktop icon does.
+// Run with `npm run e2e` (builds first). Local only: needs `npx playwright install chromium` once.
+// On a bare Linux/WSL without the browser's system libraries, point LD_LIBRARY_PATH at them.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
+
+const ROOT = resolve(import.meta.dirname, '../..')
+const URL = pathToFileURL(resolve(ROOT, 'dist/burnparquet.html')).href
+const sample = name => resolve(ROOT, 'samples', name)
+
+let browser, page
+const errors = []
+const state = expr => page.evaluate(expr)
+
+before(async () => {
+  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] })
+  page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })).newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => m.type() === 'error' && errors.push(m.text()))
+  await page.goto(URL)
+})
+after(() => browser?.close())
+
+async function open(name) {
+  await page.setInputFiles('#fileInput', sample(name))
+  await page.waitForFunction(n => window.burnparquet.state.file?.name === n && window.burnparquet.state.status !== 'loading', name)
+}
+
+test('the embedded samples are offered and open from file://', async () => {
+  await page.click('#welcome .try-samples')
+  await page.waitForSelector('#viewer:not([hidden])', { timeout: 15000 })
+  const files = await page.$$eval('#fileTree button.file', bs => bs.map(b => b.dataset.path))
+  assert.ok(files.length >= 5, `samples listed: ${files}`)
+  assert.ok(files.some(f => f.endsWith('wells_points_wgs84.parquet')))
+})
+
+test('a projected GeoParquet lands on the map with cursor coordinates', async () => {
+  await open('concessions_polygons_utm19s.parquet')
+  await page.waitForSelector('#panel-map:not([hidden])', { timeout: 20000 })
+  await page.waitForFunction(() => window.burnparquet.state.geo?.features?.length === 105)
+  await page.waitForTimeout(1500)
+  const box = await page.locator('#map').boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForTimeout(300)
+  const coords = await page.textContent('#cursorCoords')
+  assert.match(coords, /-68\.\d+, -23\.\d+/)
+  assert.match(coords, /EPSG:32719/)
+})
+
+test('a typed bbox filters rows and the chip shows the count', async () => {
+  await state(() => window.burnparquet.app.setBbox([-68.76, -23.03, -68.63, -22.94], true))
+  const view = await state(() => window.burnparquet.state.view.length)
+  assert.ok(view > 0 && view < 105, `view ${view}`)
+  await state(() => window.burnparquet.app.setBbox(null))
+  assert.equal(await state(() => window.burnparquet.state.view.length), 105)
+})
+
+test('selecting a table row selects it on the map and in the record panel', async () => {
+  await page.click('.tabs button[data-tab="table"]')
+  await page.click('#tableContainer tbody tr:nth-child(40)')
+  assert.equal(await state(() => window.burnparquet.state.selection?.rid), 39)
+  assert.match(await page.textContent('#recordTitle'), /Row 40/)
+  await page.click('.tabs button[data-tab="map"]')
+  await state(() => window.burnparquet.app.select(null))
+  await page.waitForTimeout(1500)
+  const box = await page.locator('#map').boundingBox()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForTimeout(500)
+  assert.equal(await state(() => window.burnparquet.state.selection?.rid), 39)
+})
+
+test('long-format telemetry is pivoted and charted', async () => {
+  await open('telemetry_long.parquet')
+  assert.equal(await state(() => window.burnparquet.state.rows.length), 720)
+  await page.click('.tabs button[data-tab="charts"]')
+  await page.waitForSelector('#panel-charts canvas')
+})
+
+test('JSON documents open in the record view', async () => {
+  await open('station.json')
+  assert.equal(await state(() => window.burnparquet.state.status), 'document')
+})
+
+test('the theme survives a reload', async () => {
+  await page.selectOption('#themeSelect', 'ember')
+  await page.reload()
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'ember')
+  await page.selectOption('#themeSelect', 'cosmic')
+})
+
+test('no console errors', () => {
+  assert.deepEqual(errors, [])
+})

@@ -1,0 +1,135 @@
+/* The frame: sidebar, header, tabs, screens, overlays. */
+/* ---- sidebar ---- */
+#sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px;
+  background: var(--side-bg);
+  backdrop-filter: var(--side-blur);
+  border-right: 1px solid var(--side-border);
+  color: var(--side-text);
+  overflow: hidden;
+}
+#sidebar button { background: var(--side-button-bg); border-color: var(--side-input-border); color: var(--side-text); }
+#sidebar button.primary { background: var(--primary); border-color: var(--primary); color: #fff; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+#sidebar button.primary:hover { background: var(--primary-hover); }
+.brand { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
+.brand .logo { font-size: 26px; }
+.brand strong { display: block; font-size: 16px; letter-spacing: 0.2px; }
+.brand small { color: var(--side-muted); font-size: 11px; }
+.open-buttons { display: flex; gap: 8px; }
+.open-buttons button { flex: 1; padding: 7px 8px; }
+.hint { margin: 0; font-size: 12px; color: var(--side-muted); }
+.section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--side-muted); margin: 6px 0; }
+#sidebarFiles { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+#fileSearch {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--side-input-border);
+  background: var(--side-input-bg);
+  outline: none;
+  color: var(--side-text);
+}
+#fileTree { overflow: auto; flex: 1; font-size: 12.5px; }
+#fileTree ul { list-style: none; margin: 0; padding-left: 12px; }
+#fileTree > ul { padding-left: 0; }
+#fileTree summary { cursor: pointer; padding: 3px 4px; color: var(--side-muted); user-select: none; }
+#fileTree summary::before { content: '📁 '; }
+#sidebar #fileTree button.file {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  border: none;
+  background: none;
+  padding: 4px 6px;
+  text-align: left;
+  border-radius: 4px;
+}
+#fileTree button.file:hover:not(:disabled) { background: var(--side-hover); color: var(--side-hover-text); }
+#sidebar #fileTree button.file.active { background: var(--side-active-bg); color: var(--side-active-text); font-weight: 700; }
+#fileTree button.file .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fileTree button.file .size { color: var(--side-muted); flex-shrink: 0; font-size: 11px; }
+#fileTree button.unsupported { opacity: 0.35; }
+.theme-pick { display: flex; align-items: center; gap: 8px; color: var(--side-muted); font-size: 12px; }
+.theme-pick select { flex: 1; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--side-input-border); background: var(--side-input-bg); color: var(--side-text); }
+.sidebar-footer { margin-top: auto; display: flex; flex-direction: column; gap: 6px; font-size: 11px; }
+#sidebar .link, .sidebar-footer a {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  color: var(--side-link);
+  font-size: 12px;
+  text-decoration: none;
+}
+#sidebar .link:hover { text-decoration: underline; }
+
+
+/* ---- main ---- */
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#welcome { max-width: 640px; margin: 12vh auto 0; padding: 0 24px; }
+#welcome h1 { font-size: 32px; margin: 0 0 12px; }
+#welcome p { color: var(--muted); font-size: 15px; }
+#welcome li { margin: 6px 0; }
+#welcome code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+#message { margin: 15vh auto; text-align: center; padding: 0 24px; }
+.spinner {
+  width: 28px; height: 28px; margin: 0 auto 12px;
+  border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#viewer { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.viewer-header { padding: 14px 20px 0; background: var(--card); backdrop-filter: var(--card-blur); border-bottom: 1px solid var(--border); }
+.title-row { display: flex; align-items: center; gap: 12px; }
+#fileTitle { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+
+.chip-filter {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 4px 2px 10px; border-radius: 999px;
+  background: var(--select-soft); color: var(--primary); font-size: 12px; font-weight: 600;
+}
+.chip-filter button { border: none; background: none; color: inherit; padding: 0 6px; }
+.tabs { display: flex; gap: 2px; margin-top: 8px; }
+.tabs button {
+  border: none; background: none; border-radius: 0;
+  padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent;
+}
+.tabs button.active { color: var(--primary); border-bottom-color: var(--primary); background: none; font-weight: 700; }
+
+.viewer-body { flex: 1; display: flex; min-height: 0; }
+.panels { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.panel { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px; }
+#panel-map { padding: 0; overflow: hidden; }
+#panel-table { display: flex; flex-direction: column; }
+
+
+#viewer.record-only .panels, #viewer.record-only .tabs { display: none; }
+#viewer.record-only #recordPanel { width: auto; flex: 1; }
+
+/* ---- overlays ---- */
+#dropOverlay {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  background: rgba(22, 24, 29, 0.55); backdrop-filter: blur(2px); pointer-events: none;
+}
+#dropOverlay div { padding: 28px 40px; border: 2px dashed var(--primary); border-radius: 14px; background: var(--surface); font-size: 16px; font-weight: 600; }
+#toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
+  display: flex; gap: 12px; align-items: center;
+  padding: 9px 16px; border-radius: 8px; background: #16181d; color: #fff; font-size: 13px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+#toast button { background: var(--primary); border: none; color: #fff; font-weight: 600; }
+
+
+@media (max-width: 900px) {
+  #sidebar { width: 220px; }
+  #recordPanel { position: absolute; right: 0; top: 0; bottom: 0; width: min(380px, 90vw); z-index: 20; }
+}

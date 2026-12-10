@@ -1,0 +1,12 @@
+/* ---- table ---- */
+#tableContainer th[data-col] { cursor: pointer; }
+#tableContainer th[data-col]:hover { color: var(--primary); }
+#tableContainer tbody tr { cursor: pointer; }
+#tableContainer tbody tr:hover { background: var(--surface-2); }
+#tableContainer tbody tr.active { background: var(--select-soft); box-shadow: inset 4px 0 0 var(--primary); }
+td.rownum, th.rownum { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.null { color: var(--muted); font-style: italic; }
+.geom { color: #12754a; font-family: var(--mono); font-size: 11.5px; }
+.bool { font-family: var(--mono); }
+.pager { display: flex; justify-content: space-between; align-items: center; padding: 10px 2px 0; color: var(--muted); font-size: 12px; }
+.pager-buttons { display: flex; gap: 6px; align-items: center; }

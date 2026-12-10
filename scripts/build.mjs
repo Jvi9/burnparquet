@@ -24,12 +24,28 @@ const maplibreWorker = {
   },
 }
 
+// The samples: embedded as base64 in the single file (a page opened from file:// cannot fetch the
+// files next to it), left out of the website build, which fetches them from samples/.
+const samplesModule = embed => ({
+  name: 'samples',
+  setup(build) {
+    build.onResolve({ filter: /^virtual:samples$/ }, () => ({ path: 'samples', namespace: 'virtual-samples' }))
+    build.onLoad({ filter: /.*/, namespace: 'virtual-samples' }, () => {
+      const dir = join(ROOT, 'samples')
+      if (!embed || !existsSync(dir)) return { contents: 'export default null', loader: 'js' }
+      const files = Object.fromEntries(readdirSync(dir).filter(n => n !== 'index.json').sort()
+        .map(n => [n, readFileSync(join(dir, n)).toString('base64')]))
+      return { contents: `export default ${JSON.stringify(files)}`, loader: 'js' }
+    })
+  },
+})
+
 const common = {
   entryPoints: [join(ROOT, 'src/main.js')],
   bundle: true,
   format: 'esm',
   target: ['chrome110', 'firefox115', 'safari16'],
-  plugins: [maplibreWorker],
+  plugins: [maplibreWorker, samplesModule(false)],
   define: { __DEV__: String(dev) },
   logLevel: 'warning',
   legalComments: 'none',
@@ -92,7 +108,7 @@ async function buildSite({ minify }) {
 }
 
 async function buildSingleFile(version) {
-  const result = await esbuild.build({ ...common, minify: true, write: false, outdir: join(DIST, 'single') })
+  const result = await esbuild.build({ ...common, plugins: [maplibreWorker, samplesModule(true)], minify: true, write: false, outdir: join(DIST, 'single') })
   const js = result.outputFiles.find(f => f.path.endsWith('.js')).text
   const css = result.outputFiles.find(f => f.path.endsWith('.css')).text
   const icon = `data:image/svg+xml,${encodeURIComponent(readFileSync(join(ROOT, 'public/icon.svg'), 'utf8'))}`

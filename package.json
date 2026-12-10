@@ -1,6 +1,6 @@
 {
   "name": "burnparquet",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Browser-only explorer for Parquet, GeoParquet and JSON files, with a map. Nothing is uploaded.",
   "private": true,
   "type": "module",
@@ -8,9 +8,10 @@
   "scripts": {
     "dev": "node scripts/build.mjs --dev",
     "build": "node scripts/build.mjs",
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "samples": "node scripts/make-samples.mjs",
-    "desktop": "npm run build && node scripts/desktop.mjs"
+    "desktop": "npm run build && node scripts/desktop.mjs",
+    "e2e": "npm run build && node --test --test-concurrency=1 \"test/e2e/*.e2e.mjs\""
   },
   "repository": {
     "type": "git",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "hyparquet-writer": "0.18.8"
+    "hyparquet-writer": "0.18.8",
+    "playwright": "1.65.2"
   }
 }
