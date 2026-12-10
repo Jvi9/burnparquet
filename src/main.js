@@ -30,7 +30,7 @@ const $ = id => document.getElementById(id)
 createShell({
   app,
   panels,
-  sources: [createLocalSource({ folderButton: $('pickFolder'), filesButton: $('pickFiles'), input: $('fileInput'), dropOverlay: $('dropOverlay') })],
+  sources: [createLocalSource({ folderButton: $('pickFolder'), filesButton: $('pickFiles'), input: $('fileInput'), dropOverlay: $('dropOverlay'), onError: toast })],
   listSamples,
   isSupported: name => readers.some(r => r.accepts(name)),
   prefs,

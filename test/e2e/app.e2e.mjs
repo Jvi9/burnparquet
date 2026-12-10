@@ -139,6 +139,25 @@ test('CSV with lon/lat opens on the map with its items', async () => {
   assert.equal(await state(() => window.burnparquet.state.shape.itemCol), 'gauge_id')
 })
 
+test('dropping files on the window opens the first one', async () => {
+  const { readFileSync } = await import('node:fs')
+  const csv = readFileSync(sample('river_gauges_daily.csv')).toString('base64')
+  const json = readFileSync(sample('station.json')).toString('base64')
+  const dt = await page.evaluateHandle(([a, b]) => {
+    const dt = new DataTransfer()
+    const file = (b64, name) => new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name)
+    dt.items.add(file(a, 'dropped_gauges.csv'))
+    dt.items.add(file(b, 'dropped_station.json'))
+    return dt
+  }, [csv, json])
+  for (const type of ['dragenter', 'dragover']) await page.dispatchEvent('main', type, { dataTransfer: dt })
+  assert.equal(await page.isVisible('#dropOverlay'), true)
+  await page.dispatchEvent('main', 'drop', { dataTransfer: dt })
+  await page.waitForFunction(() => window.burnparquet.state.file?.name === 'dropped_gauges.csv' && window.burnparquet.state.status === 'ready')
+  assert.equal(await page.isVisible('#dropOverlay'), false)
+  assert.equal(await page.locator('#fileTree button.file').count(), 2)
+})
+
 test('JSON documents open in the record view', async () => {
   await open('station.json')
   assert.equal(await state(() => window.burnparquet.state.status), 'document')

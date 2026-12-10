@@ -31,12 +31,37 @@ async function walkEntry(entry, path = '') {
 }
 
 const fromFile = f => ({ path: f.name, getFile: async () => f, size: f.size })
+const safe = fn => { try { return fn() ?? null } catch { return null } }
+
+/** Dropped items → FileEntry list. Files never need the entry API; folders do, and may be refused. */
+async function readDropped(picked) {
+  const files = []
+  const folders = []
+  const refused = []
+  for (const { file, entry } of picked) {
+    if (entry?.isDirectory) {
+      try {
+        files.push(...(await walkEntry(entry)))
+        folders.push(entry.name)
+      } catch {
+        refused.push(entry.name)
+      }
+    } else if (file) {
+      files.push(fromFile(file))
+    }
+  }
+  if (refused.length && !files.length) {
+    throw new Error(`this browser would not list the folder ${refused.join(', ')} from a drop`)
+  }
+  return { files, folder: folders.length === 1 && picked.length === 1 ? folders[0] : null }
+}
 
 /**
- * @param {{ folderButton: HTMLElement, filesButton: HTMLElement, input: HTMLInputElement, dropOverlay: HTMLElement }} els
+ * @param {{ folderButton: HTMLElement, filesButton: HTMLElement, input: HTMLInputElement, dropOverlay: HTMLElement,
+ *           onError?: (message: string) => void }} els
  * @returns {import('../../ports/index.js').FileSource}
  */
-export function createLocalSource({ folderButton, filesButton, input, dropOverlay }) {
+export function createLocalSource({ folderButton, filesButton, input, dropOverlay, onError = msg => console.error(msg) }) {
   return {
     id: 'local',
     available: () => true,
@@ -53,23 +78,35 @@ export function createLocalSource({ folderButton, filesButton, input, dropOverla
       filesButton.onclick = () => input.click()
       input.onchange = () => {
         const files = [...input.files].map(fromFile)
-        if (files.length) onFiles(files, null, files.length === 1)
+        if (files.length) onFiles(files, null, true)
         input.value = ''
       }
 
+      // Drag and drop. Everything is read from the DataTransfer synchronously, inside the event: the browser
+      // empties it after the first await. Plain files come straight from getAsFile(), like the file input,
+      // because on file:// pages (the desktop app) Chromium may refuse to read them through
+      // webkitGetAsEntry. The entry API is used only for folders, which have no other way in.
       let depth = 0
-      document.addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { depth++; dropOverlay.hidden = false } })
-      document.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; dropOverlay.hidden = true } })
-      document.addEventListener('dragover', e => e.preventDefault())
-      document.addEventListener('drop', async e => {
+      const hasFiles = e => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+      document.addEventListener('dragenter', e => { if (hasFiles(e)) { depth++; dropOverlay.hidden = false } })
+      document.addEventListener('dragleave', e => { if (hasFiles(e) && --depth <= 0) { depth = 0; dropOverlay.hidden = true } })
+      document.addEventListener('dragover', e => {
+        e.preventDefault() // without this the browser opens the file itself instead of giving it to the page
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      })
+      document.addEventListener('drop', e => {
         e.preventDefault()
         depth = 0
         dropOverlay.hidden = true
-        const entries = [...(e.dataTransfer?.items ?? [])].map(i => i.webkitGetAsEntry?.()).filter(Boolean)
-        let files = []
-        if (entries.length) for (const entry of entries) files.push(...(await walkEntry(entry)))
-        else files = [...(e.dataTransfer?.files ?? [])].map(fromFile)
-        if (files.length) onFiles(files, entries.length === 1 && entries[0].isDirectory ? entries[0].name : null, files.length === 1)
+        const dt = e.dataTransfer
+        if (!dt) return
+        const picked = Array.from(dt.items ?? [])
+          .filter(i => i.kind === 'file')
+          .map(i => ({ file: i.getAsFile(), entry: safe(() => i.webkitGetAsEntry?.()) }))
+        if (!picked.length) for (const file of Array.from(dt.files ?? [])) picked.push({ file, entry: null })
+        readDropped(picked)
+          .then(({ files, folder }) => { if (files.length) onFiles(files, folder, !folder) }) // dropped files open the first one; a folder waits for a click
+          .catch(err => onError(`Could not read the dropped files (${err?.message ?? err}). Try "Open files" or "Open folder".`))
       })
 
       if ('launchQueue' in window) {
