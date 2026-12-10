@@ -44,3 +44,16 @@ test('hex ids are not mistaken for WKB', () => {
   assert.equal(src.columns.some(c => c.isGeo), false)
   assert.equal(csvReader.accepts('A.CSV'), true)
 })
+
+test('a column empty in its first rows and filled later keeps its values', async () => {
+  const lines = ['id,late']
+  for (let i = 0; i < 3000; i++) lines.push(`${i},`)
+  lines.push('3000,12.5', '3001,n/a', '3002,oops')
+  for (let i = 3003; i < 3103; i++) lines.push(`${i},${i / 10}`)
+  const src = csvSource(lines.join('\n'))
+  assert.equal(src.columns[1].type, 'DOUBLE')
+  const rows = await src.readRows(3000, 3003)
+  assert.equal(rows[0].late, 12.5)
+  assert.equal(rows[1].late, null) // a missing-value marker
+  assert.equal(rows[2].late, 'oops') // real junk stays visible
+})

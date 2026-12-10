@@ -134,7 +134,10 @@ export function detectShape(rows, columns, { timeCol = null, force } = {}) {
   const candidates = scoreCandidates(rows, columns, timeCol)
   let itemCol = null
   if (force !== undefined && force !== null) itemCol = force || null
-  else if (candidates[0]?.score >= 2) itemCol = candidates[0].col
+  // Automatic grouping needs a time column: an item is one thing measured again and again. Without time,
+  // a repeated value (species, common_name, owner, district) is a category, not an item, and grouping by
+  // it would hide rows. The "Items by" picker can still force it.
+  else if (timeCol && candidates[0]?.score >= 2) itemCol = candidates[0].col
   if (itemCol && !columns.some(c => c.name === itemCol)) itemCol = null
   const labelCol = itemCol ? findLabelColumn(rows, columns, itemCol) : null
   const items = itemCol ? summariseItems(rows, itemCol, labelCol, timeCol) : []

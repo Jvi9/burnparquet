@@ -1,7 +1,8 @@
 // ReaderPort for CSV and TSV. The whole file is parsed in memory (CSV has no index to read lazily),
 // then served in pages like Parquet.
 //   delimiter  sniffed from the first lines: , ; tab |
-//   types      per column from the first 2,000 values: numbers (also "3,5" when the delimiter is ;),
+//   types      per column from its first 2,000 non-empty values, wherever they are in the file (n/a, NA,
+//              NaN, null, none and - count as empty): numbers (also "3,5" when the delimiter is ;),
 //              true/false, ISO dates and timestamps; anything else stays text
 //   geometry   a WKT / EWKT / hex (E)WKB column (geometry, geom, wkt, the_geom, …) becomes GeoJSON;
 //              without one, a lon/lat pair of columns becomes points. EWKT/EWKB SRID sets the CRS,
@@ -25,6 +26,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?\s*(Z|[+-]\d{2}
 const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
 const COMMA_NUMBER = /^[-+]?\d+,\d+$/
 const TYPE_SAMPLE = 2000
+/** Usual "no value" markers: read as empty (null), so they never turn a numeric column into text. */
+const MISSING = new Set(['na', 'n/a', 'nan', 'null', 'none', '-', '#n/a', 'nd', 's/d'])
+const isMissing = v => v === '' || MISSING.has(v.toLowerCase())
 
 /** Picks the delimiter that splits the first lines into the same, largest number of fields. */
 export function sniffDelimiter(text) {
@@ -87,7 +91,9 @@ function inferType(values, d) {
   if (!seen) return 'null'
   // Leading zeros ("00123") are codes, not numbers.
   if (numbers === seen && ints === seen && values.some(v => /^0\d/.test(v))) return 'string'
-  if (numbers + commaNumbers === seen) return ints === seen ? 'INT64' : 'DOUBLE'
+  // Numeric when every value is a number, or 98 % of a decent sample (a typo should not make it text).
+  const num = numbers + commaNumbers
+  if (num === seen || (seen >= 50 && num >= seen * 0.98)) return ints === num ? 'INT64' : 'DOUBLE'
   if (bools === seen) return 'BOOLEAN'
   if (dates === seen) return 'TIMESTAMP'
   return 'string'
@@ -95,7 +101,11 @@ function inferType(values, d) {
 
 function converter(type) {
   switch (type) {
-    case 'INT64': case 'DOUBLE': return v => (v === '' ? null : Number(v.replace(',', '.')))
+    case 'INT64': case 'DOUBLE': return v => {
+      if (v === '') return null
+      const n = Number(v.replace(',', '.'))
+      return Number.isNaN(n) ? v : n // anything else that is not a number stays visible as text
+    }
     case 'BOOLEAN': return v => (v === '' ? null : /^true$/i.test(v))
     case 'TIMESTAMP': return v => {
       if (v === '') return null
@@ -127,7 +137,16 @@ export function csvSource(text, name = 'data.csv') {
     return k ? `${base}_${k + 1}` : base
   })
   const body = table.slice(1)
-  const raw = names.map((_, c) => body.slice(0, TYPE_SAMPLE).map(r => (r[c] ?? '').trim()))
+  // Up to TYPE_SAMPLE non-empty values per column, from anywhere in the file: a column that is empty in
+  // its first rows and filled further down must not be typed "null" (that would drop its values).
+  const raw = names.map((_, c) => {
+    const out = []
+    for (let r = 0; r < body.length && out.length < TYPE_SAMPLE; r++) {
+      const v = (body[r][c] ?? '').trim()
+      if (!isMissing(v)) out.push(v)
+    }
+    return out
+  })
 
   // Geometry: a named column whose values parse as WKT/WKB.
   let geomIdx = -1, srid = null
@@ -156,7 +175,8 @@ export function csvSource(text, name = 'data.csv') {
     const line = body[r]
     const row = {}
     for (let c = 0; c < names.length; c++) {
-      const v = (line[c] ?? '').trim()
+      const cell = (line[c] ?? '').trim()
+      const v = types[c] !== 'string' && isMissing(cell) ? '' : cell
       row[names[c]] = c === geomIdx ? (parseGeometry(v)?.geometry ?? null) : convert[c](v)
     }
     if (pointName) {

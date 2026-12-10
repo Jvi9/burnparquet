@@ -132,11 +132,18 @@ export function createApp({ readers, projection, prefs = null, pageRows = PAGE_R
     store.set({ shape, geo: regroupGeo(latest.geo, latest.rows, shape) }, ['shape'])
   }
 
-  /** Multi-item files show one feature per item, at its latest row. */
+  /**
+   * Items over time show one feature per item, at its latest row. Groups without time (only by hand,
+   * through "Items by") keep every row on the map, coloured by group: there is no "latest" to pick.
+   */
   function regroupGeo(geo, rows, shape) {
     if (!geo?.allFeatures) return geo
     const grouped = shape && shape.kind !== 'records' && shape.kind !== 'single-series' && shape.items.length > 1
     if (!grouped) return { ...geo, features: geo.allFeatures, itemNote: null }
+    if (!shape.timeCol) {
+      const n = shape.items.length.toLocaleString('en-US')
+      return { ...geo, features: geo.allFeatures, itemNote: `${n} groups by ${shape.itemCol} · every row shown, coloured by group` }
+    }
     const latest = new Set(shape.items.map(it => it.lastRid))
     const features = geo.allFeatures.filter(f => latest.has(f.properties.rid))
     const total = shape.fileItems?.length ?? shape.items.length
@@ -147,7 +154,7 @@ export function createApp({ readers, projection, prefs = null, pageRows = PAGE_R
       if (last !== null) when = ` (latest: ${last instanceof Date ? last.toISOString().slice(0, 10) : last})`
     }
     const loaded = total > shape.items.length ? ` · ${shape.items.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} items in the loaded rows` : ''
-    const itemNote = `${shape.items.length.toLocaleString('en-US')} items by ${shape.itemCol} · each shown at its ${shape.timeCol ? 'latest' : 'last'} position${when}${loaded}`
+    const itemNote = `${shape.items.length.toLocaleString('en-US')} items by ${shape.itemCol} · each shown at its latest position${when}${loaded}`
     return { ...geo, features, itemNote }
   }
 

@@ -46,3 +46,26 @@ test('an id that repeats (one per sensor) is not a row id: it stays a possible i
   const roles = columnRoles(rows, [{ name: 'station_id' }, { name: 'v' }])
   assert.deepEqual(roles.rowIds, [])
 })
+
+// Tree inventories (temporal_panevezys.csv, all_guimaraes.csv): no time column, and common_name
+// repeats with an id-like word in its name. That is a category, not an item.
+test('repeated names without a time column are a category: nothing is grouped, every tree stays on the map', async () => {
+  const { createApp } = await import('../../src/core/app.js')
+  const lines = ['lat,lon,ID,is_monumental,height,cd,age_years,age_bin,species,common_name,district,neighboorhood']
+  const sp = [['Betula', 'Beržas'], ['Picea', 'Eglė'], ['Sorbus', 'Šermukšnis'], ['Quercus', 'Ąžuolas']]
+  for (let i = 0; i < 400; i++) lines.push(`${55.73 + i * 1e-4},${24.36 + i * 1e-4},,,${5 + (i % 9)},,,,${sp[i % 4][0]},${sp[i % 4][1]},,`)
+  const text = lines.join('\n')
+  const app = createApp({ readers: [{ id: 'csv', accepts: () => true, open: async () => csvSource(text, 'trees.csv') }], projection: { make: async () => ({ identity: true, forward: p => p }) } })
+  await app.openEntry({ path: 'trees.csv', getFile: async () => ({ name: 'trees.csv' }) })
+  let s = app.store.get()
+  assert.equal(s.shape.kind, 'records')
+  assert.equal(s.shape.itemCol, null)
+  assert.equal(s.geo.features.length, 400)
+  assert.deepEqual(s.numericColumns, ['height'])
+  // Grouping by hand keeps every tree, coloured by group.
+  await app.setItemCol('common_name')
+  s = app.store.get()
+  assert.equal(s.shape.kind, 'items')
+  assert.equal(s.geo.features.length, 400)
+  assert.match(s.geo.itemNote, /^4 groups by common_name · every row shown/)
+})
