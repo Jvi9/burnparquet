@@ -60,17 +60,18 @@ test('a typed bbox filters rows and the chip shows the count', async () => {
   assert.equal(await state(() => window.burnparquet.state.view.length), 105)
 })
 
-test('the table peek beside the map shows the first rows, selects, hides and opens the table', async () => {
+test('the table peek under the map shows the first rows, selects, hides and opens the table', async () => {
   assert.equal(await page.isVisible('#peekPanel'), true)
   assert.equal(await page.locator('#peekBody tbody tr').count(), 5)
   assert.match(await page.textContent('#peekCount'), /First 5 of 105 rows/)
+  if (process.env.PEEK_SHOT) await page.screenshot({ path: process.env.PEEK_SHOT })
   await page.click('#peekBody tbody tr:nth-child(2)')
   assert.equal(await state(() => window.burnparquet.state.selection?.rid), 1)
   assert.match(await page.getAttribute('#peekBody tbody tr:nth-child(2)', 'class'), /selected/)
-  const narrow = (await page.locator('#map').boundingBox()).width
+  const short = (await page.locator('#map').boundingBox()).height
   await page.click('#peekToggle')
   assert.equal(await page.isVisible('#peekPanel'), false)
-  assert.ok((await page.locator('#map').boundingBox()).width > narrow)
+  assert.ok((await page.locator('#map').boundingBox()).height > short)
   await page.click('#peekToggle')
   await page.click('#peekOpenTable')
   assert.equal(await page.isVisible('#panel-table'), true)

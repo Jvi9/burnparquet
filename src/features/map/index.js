@@ -11,7 +11,7 @@
 //           while the app is open, across files and basemaps, and are never saved.
 //           The CRS card repairs a file whose coordinate system is missing or wrong: an EPSG code, UTM
 //           zone, proj4 string or WKT, remembered per file (core/usecases/crs.js).
-//           A table peek docked on the right (toggled, remembered) shows the first rows in view
+//           A table peek docked under the map (toggled, remembered) shows the first rows in view
 //           (core/view.js peekRows); a row click selects it, "Open in Table" switches tabs.
 // Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON, shapefile, GeoPackage).
 // Listens:  dataset, rows, view, bbox, shape, selection, theme, geo.
@@ -114,9 +114,12 @@ const TEMPLATE = `
       <button id="replayLatest" title="Back to each item's latest reading">Latest</button>
     </div>
     <aside id="peekPanel" class="map-peek" hidden aria-label="Table peek">
-      <div class="peek-head"><h4>Table peek</h4><button id="peekClose" title="Hide">${icon('close', 12)}</button></div>
+      <div class="peek-head">
+        <h4>Table peek</h4><span id="peekCount" class="muted"></span>
+        <button id="peekOpenTable" class="primary">Open in Table ${icon('arrowRight', 12)}</button>
+        <button id="peekClose" title="Hide">${icon('close', 12)}</button>
+      </div>
       <div id="peekBody" class="peek-body"></div>
-      <div class="peek-foot"><span id="peekCount" class="muted"></span><button id="peekOpenTable" class="primary">Open in Table ${icon('arrowRight', 12)}</button></div>
     </aside>
     <div id="cursorCoords" class="coords" title="Click to copy lon, lat">Move the cursor over the map</div>
   </div>`
