@@ -2,8 +2,16 @@
 
 Written by `scripts/changelog.mjs` from the git history on each `npm version`.
 
+## 0.7.1 · 2026-12-11
+
+- **Map: table peek in a strip under the map**
+  Tables are usually wide, so the peek moves from the right side to the
+  bottom: one header row (count, Open in Table, hide) and the rows at full
+  width. The map and its bottom cards make room; toggling is unchanged.
+
 ## 0.7.0 · 2026-12-11
 
+- **0.7.0**
 - **Map: table peek beside the map**
   A toggled panel on the right of the map shows the first rows in view
   (core/view.js peekRows); a row click selects it, "Open in Table" switches
