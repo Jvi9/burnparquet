@@ -1,6 +1,6 @@
 {
   "name": "burnparquet",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Browser-only explorer for Parquet, GeoParquet and JSON files, with a map. Nothing is uploaded.",
   "private": true,
   "type": "module",

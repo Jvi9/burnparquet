@@ -2,8 +2,17 @@
 
 Written by `scripts/changelog.mjs` from the git history on each `npm version`.
 
+## 0.7.0 · 2026-12-11
+
+- **Map: table peek beside the map**
+  A toggled panel on the right of the map shows the first rows in view
+  (core/view.js peekRows); a row click selects it, "Open in Table" switches
+  tabs through the new ctx.showTab(id). The e2e export check now waits for
+  the menu to fill.
+
 ## 0.6.0 · 2026-12-10
 
+- **BurnParquet v0.6.0**
 - **GeoPackage peek; repair a missing or wrong CRS from the map**
   - .gpkg reader: first feature layer through a small read-only SQLite page reader, CRS from gpkg_spatial_ref_sys, other layers listed; sample parcels_utm19s.gpkg
   - CRS card on the map (EPSG code, UTM zone, proj4, WKT, PROJJSON), remembered per file; setCrs use case and a 'geo' store change
