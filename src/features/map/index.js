@@ -11,9 +11,11 @@
 //           while the app is open, across files and basemaps, and are never saved.
 //           The CRS card repairs a file whose coordinate system is missing or wrong: an EPSG code, UTM
 //           zone, proj4 string or WKT, remembered per file (core/usecases/crs.js).
+//           A table peek docked on the right (toggled, remembered) shows the first rows in view
+//           (core/view.js peekRows); a row click selects it, "Open in Table" switches tabs.
 // Shapes:   tables with a geometry column (GeoParquet, native GEOMETRY, GeoJSON, shapefile, GeoPackage).
 // Listens:  dataset, rows, view, bbox, shape, selection, theme, geo.
-// Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn), app.setCrs(text).
+// Sends:    app.select(rid, 'map'), app.setBbox(bbox, filterOn), app.setCrs(text), ctx.showTab('table').
 // MapLibre is heavy, so map-view.js is imported only the first time the map is shown.
 import './map.css'
 import { mapCoordinates, geometrySummary } from '../../core/geo.js'
@@ -21,6 +23,7 @@ import { toWkt, toWkbHex } from '../../core/wkt.js'
 import { itemKey, itemName } from '../../core/shape.js'
 import { bboxSummary, itemTrends, TREND_DAYS } from '../../core/aggregate.js'
 import { buildReplay } from '../../core/replay.js'
+import { peekRows } from '../../core/view.js'
 import { escapeHtml, formatCount, formatDate, formatNumber } from '../../core/format.js'
 import { getPalette, ROLES } from '../../ui/palettes.js'
 import { icon } from '../../ui/icons.js'
@@ -67,6 +70,7 @@ const TEMPLATE = `
           <p class="muted small">Remembered for this file. Only the EPSG code is ever sent (to epsg.io) when it is not built in.</p>
         </form>
       </span>
+      <button id="peekToggle" title="Show or hide the first rows of the table">${icon('rows')}<span class="label">Table peek</span></button>
       <label>Colour by <select id="colorBySelect"></select></label>
       <label>Basemap <select id="basemapSelect"></select></label>
       <form id="pasteBar" class="paste-bar" autocomplete="off">
@@ -109,6 +113,11 @@ const TEMPLATE = `
       <span id="replayTime" class="replay-time"></span>
       <button id="replayLatest" title="Back to each item's latest reading">Latest</button>
     </div>
+    <aside id="peekPanel" class="map-peek" hidden aria-label="Table peek">
+      <div class="peek-head"><h4>Table peek</h4><button id="peekClose" title="Hide">${icon('close', 12)}</button></div>
+      <div id="peekBody" class="peek-body"></div>
+      <div class="peek-foot"><span id="peekCount" class="muted"></span><button id="peekOpenTable" class="primary">Open in Table ${icon('arrowRight', 12)}</button></div>
+    </aside>
     <div id="cursorCoords" class="coords" title="Click to copy lon, lat">Move the cursor over the map</div>
   </div>`
 
@@ -253,6 +262,34 @@ export function createMapPanel() {
     sel.hidden = options.length === 1
   }
 
+  // ---- table peek (core/view.js peekRows) ----
+  const PEEK_ROWS = 5
+  let peekOpen = false
+
+  function renderPeek(state) {
+    if (!peekOpen || !state) return
+    const p = peekRows(state, PEEK_ROWS)
+    const sel = state.selection?.rid
+    $('peekCount').textContent = p.total > p.rows.length
+      ? `First ${formatCount(p.rows.length)} of ${formatCount(p.total)} rows`
+      : `${formatCount(p.total)} ${p.total === 1 ? 'row' : 'rows'}`
+    if (!p.rows.length) { $('peekBody').innerHTML = '<p class="muted peek-empty">No rows in view. Clear a filter to see some.</p>'; return }
+    const head = p.columns.map(c => `<th title="${escapeHtml(c)}">${escapeHtml(c)}</th>`).join('')
+    const body = p.rows.map(r => `<tr data-rid="${r.rid}"${r.rid === sel ? ' class="selected"' : ''}>${
+      r.cells.map(v => (v === null ? '<td class="null">null</td>' : `<td title="${escapeHtml(v)}">${escapeHtml(v)}</td>`)).join('')}</tr>`).join('')
+    $('peekBody').innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+  }
+
+  async function setPeek(open) {
+    peekOpen = open
+    ctx.prefs.set('mapPeek', open ? '1' : '0')
+    $('peekPanel').hidden = !open
+    $('peekToggle').classList.toggle('active', open)
+    root.querySelector('.map-wrap').classList.toggle('peek-open', open)
+    renderPeek(current)
+    if (viewPromise) (await viewPromise).show() // the map got narrower or wider
+  }
+
   // ---- coordinate system card (core/usecases/crs.js) ----
   function renderCrs(state) {
     const g = state.geo
@@ -327,6 +364,17 @@ export function createMapPanel() {
         applyCrs(text)
       }
       $('crsReset').onclick = () => applyCrs(null)
+      $('peekToggle').onclick = () => setPeek(!peekOpen)
+      $('peekClose').onclick = () => setPeek(false)
+      $('peekOpenTable').onclick = () => ctx.showTab('table')
+      $('peekBody').onclick = e => {
+        const tr = e.target.closest('tr[data-rid]')
+        if (tr) ctx.app.select(Number(tr.dataset.rid), 'map')
+      }
+      peekOpen = ctx.prefs.get('mapPeek') !== '0' // open until the user hides it
+      $('peekPanel').hidden = !peekOpen
+      $('peekToggle').classList.toggle('active', peekOpen)
+      el.querySelector('.map-wrap').classList.toggle('peek-open', peekOpen)
     },
     async show() {
       const mv = await getView()
@@ -337,6 +385,7 @@ export function createMapPanel() {
       if (['selection', 'dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) renderFeature(state)
       if (changes.has('dataset') || changes.has('geo')) renderCrs(state)
       if (changes.has('dataset')) $('crsForm').hidden = true
+      if (['dataset', 'rows', 'view', 'selection'].some(c => changes.has(c))) renderPeek(state)
       const mv = await getView()
       if (changes.has('dataset')) { pause(); stop = null }
       if (['dataset', 'rows', 'shape', 'geo'].some(c => changes.has(c))) {

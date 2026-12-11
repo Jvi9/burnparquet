@@ -60,6 +60,24 @@ test('a typed bbox filters rows and the chip shows the count', async () => {
   assert.equal(await state(() => window.burnparquet.state.view.length), 105)
 })
 
+test('the table peek beside the map shows the first rows, selects, hides and opens the table', async () => {
+  assert.equal(await page.isVisible('#peekPanel'), true)
+  assert.equal(await page.locator('#peekBody tbody tr').count(), 5)
+  assert.match(await page.textContent('#peekCount'), /First 5 of 105 rows/)
+  await page.click('#peekBody tbody tr:nth-child(2)')
+  assert.equal(await state(() => window.burnparquet.state.selection?.rid), 1)
+  assert.match(await page.getAttribute('#peekBody tbody tr:nth-child(2)', 'class'), /selected/)
+  const narrow = (await page.locator('#map').boundingBox()).width
+  await page.click('#peekToggle')
+  assert.equal(await page.isVisible('#peekPanel'), false)
+  assert.ok((await page.locator('#map').boundingBox()).width > narrow)
+  await page.click('#peekToggle')
+  await page.click('#peekOpenTable')
+  assert.equal(await page.isVisible('#panel-table'), true)
+  await page.click('.tabs button[data-tab="map"]')
+  await state(() => window.burnparquet.app.select(null))
+})
+
 test('selecting a table row selects it on the map and in the record panel', async () => {
   await page.click('.tabs button[data-tab="table"]')
   await page.click('#tableContainer tbody tr:nth-child(40)')
@@ -265,6 +283,7 @@ test('a typed filter narrows the rows; a typo says which column is unknown', asy
 test('export saves the filtered rows as Parquet that opens again', async () => {
   const view = await state(() => window.burnparquet.state.view.length)
   await page.click('#exportMenu summary')
+  await page.waitForSelector('#exportList button', { timeout: 5000 })
   const labels = await page.$$eval('#exportList button b', bs => bs.map(b => b.textContent))
   assert.deepEqual(labels, ['CSV', 'GeoJSON', 'Parquet'])
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#exportList button[data-export="parquet"]')])

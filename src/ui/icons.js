@@ -15,6 +15,8 @@ const PATHS = {
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>',
+  arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   shape: '<path d="M4 18 9 5l6 9 5-6"/><circle cx="4" cy="18" r="1.5"/><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="20" cy="8" r="1.5"/>',
 }
 

@@ -102,6 +102,7 @@
  * @property {ReturnType<typeof import('../core/app.js').createApp>} app
  * @property {Clipboard} clipboard
  * @property {Prefs} prefs
+ * @property {(id: string) => void} showTab      switch to another tab (if the file supports it), e.g. 'table'
  */
 
 export {}

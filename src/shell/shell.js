@@ -24,7 +24,10 @@ import { setupPwa } from './pwa.js'
 export function createShell({ app, panels, sources, listSamples, isSupported, prefs, clipboard, exporters = [] }) {
   const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id))
   const store = app.store
-  const ctx = { store, app, clipboard, prefs }
+  const ctx = {
+    store, app, clipboard, prefs,
+    showTab: id => { const p = tabs.find(t => t.id === id); if (p?.supports(store.get())) setTab(id) },
+  }
   const tabs = panels.filter(p => p.slot === 'tab')
   const drawers = panels.filter(p => p.slot === 'drawer')
   const pending = new Map(panels.map(p => [p.id, new Set()]))
