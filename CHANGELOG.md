@@ -2,8 +2,24 @@
 
 Written by `scripts/changelog.mjs` from the git history on each `npm version`.
 
+## 0.8.0 · 2026-12-12
+
+- **Burn parquet: GeoStriker's soft normalisation of the whole file**
+  A "Burn parquet" button next to Export reads every page of the file
+  (filters ignored), normalises it with GeoStriker's apply_map ported to
+  core/burn.js (snake_case names, blanks and zero-as-missing to null,
+  numbers-as-text cast, feature_absent flags, _key columns with aliases,
+  empty columns dropped) and saves <stem>_burned.parquet with the file's
+  CRS (core/projjson.js: GeoParquet PROJJSON, UTM WGS 84 / ETRS89; else
+  lon/lat) and the geostriker metadata block.
+  
+  Rules come from GeoStriker via npm run sync-geostriker; a parity test
+  compares the port with GeoStriker's own Python output. Menus now close
+  on outside clicks by composedPath, so a re-rendering card stays open.
+
 ## 0.7.1 · 2026-12-11
 
+- **BurnParquet v0.7.1**
 - **Map: table peek in a strip under the map**
   Tables are usually wide, so the peek moves from the right side to the
   bottom: one header row (count, Open in Table, hide) and the rows at full
