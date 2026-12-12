@@ -13,7 +13,8 @@
     "desktop": "npm run build && node scripts/desktop.mjs",
     "e2e": "npm --prefix test/e2e install --no-audit --no-fund --silent && npm run build && node --test --test-concurrency=1 \"test/e2e/*.e2e.mjs\"",
     "typecheck": "tsc -p .",
-    "version": "node scripts/changelog.mjs && git add CHANGELOG.md"
+    "version": "node scripts/changelog.mjs && git add CHANGELOG.md",
+    "sync-geostriker": "node scripts/sync-geostriker.mjs"
   },
   "repository": {
     "type": "git",

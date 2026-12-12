@@ -296,6 +296,25 @@ test('export saves the filtered rows as Parquet that opens again', async () => {
   await page.click('#filterChips button[data-clear="text"]')
 })
 
+test('Burn parquet normalises the whole file into <stem>_burned.parquet with its CRS', async () => {
+  await open('concessions_polygons_utm19s.parquet')
+  await page.click('#burnMenu summary')
+  await page.waitForSelector('#burnGo')
+  assert.match(await page.textContent('#burnCard'), /all 105 rows/)
+  if (process.env.BURN_SHOT) await page.screenshot({ path: `${process.env.BURN_SHOT}-intro.png` })
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#burnGo')])
+  assert.equal(download.suggestedFilename(), 'concessions_polygons_utm19s_burned.parquet')
+  const { openParquet } = await import('../../src/adapters/readers/parquet.js')
+  const src = await openParquet(new Blob([readFileSync(await download.path())]))
+  assert.equal(src.numRows, 105)
+  assert.equal(src.meta.geoMeta.columns.geometry.crs.id.code, 32719)
+  assert.ok(JSON.parse(src.meta.kv.geostriker).steps.length > 2)
+  await page.waitForSelector('#burnCard h4:has-text("Burned")')
+  if (process.env.BURN_SHOT) await page.screenshot({ path: `${process.env.BURN_SHOT}-done.png` })
+  await page.click('#fileTitle')
+  await open('soil_sensors_multi.parquet') // the next test expects this file
+})
+
 test('data checks and the By period tab', async () => {
   await page.click('#tab-overview')
   assert.match(await page.textContent('#checksBox'), /Pulse-0005 stopped reporting/)

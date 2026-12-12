@@ -17,6 +17,7 @@ const PATHS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>',
   arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2-4.5.2 1.6 1 2.8 2.2 3.2C11 9 11.2 6 12 3z"/>',
   shape: '<path d="M4 18 9 5l6 9 5-6"/><circle cx="4" cy="18" r="1.5"/><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="20" cy="8" r="1.5"/>',
 }
 

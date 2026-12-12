@@ -79,6 +79,12 @@
  */
 
 /**
+ * BurnWriterPort: turns a burned table (core/usecases/burn.js) into the bytes of <stem>_burned.parquet.
+ * @typedef {object} BurnWriter
+ * @property {(burned: import('../core/usecases/burn.js').BurnedTable) => Promise<Blob>} write
+ */
+
+/**
  * PanelPort: one section of the app. Lives in src/features/<id>/index.js.
  * @typedef {object} Panel
  * @property {string} id                         'map' | 'table' | 'charts' | 'summary' | 'overview' | 'record'

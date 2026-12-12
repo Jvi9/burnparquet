@@ -16,7 +16,7 @@ import { createLocalPrefs } from './adapters/prefs/local-storage.js'
 import { writeClipboard } from './adapters/clipboard.js'
 import { csvExporter } from './adapters/writers/csv.js'
 import { geojsonExporter } from './adapters/writers/geojson.js'
-import { parquetExporter } from './adapters/writers/parquet.js'
+import { parquetExporter, burnedParquetWriter } from './adapters/writers/parquet.js'
 import { toast } from './ui/toast.js'
 import { createShell } from './shell/shell.js'
 import { createMapPanel } from './features/map/index.js'
@@ -43,6 +43,7 @@ createShell({
   isSupported: name => readers.some(r => r.accepts(name)),
   prefs,
   exporters: [csvExporter, geojsonExporter, parquetExporter],
+  burner: burnedParquetWriter,
   clipboard: {
     async copy(text, label = 'Copied') {
       toast((await writeClipboard(text)) ? `${label} to clipboard` : 'Clipboard is not available here')

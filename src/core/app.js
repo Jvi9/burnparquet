@@ -5,12 +5,14 @@
 //              setFlagFilter(on)
 //   items.js   setItemCol(col), and the whole-file item check
 //   crs.js     setCrs(text): repair a missing or wrong CRS, remembered per file
+//   burn.js    burnFile({ onProgress }): the whole file normalised with GeoStriker's rules (core/burn.js)
 //   geo-layer.js  the map layer derived from the rows (no use case of its own)
 import { createStore } from './store.js'
 import { openUseCases } from './usecases/open.js'
 import { viewUseCases } from './usecases/view.js'
 import { itemUseCases } from './usecases/items.js'
 import { crsUseCases } from './usecases/crs.js'
+import { burnUseCases } from './usecases/burn.js'
 
 export const PAGE_ROWS = 10_000
 export { FULL_CHECK_ROWS } from './usecases/items.js'
@@ -59,5 +61,6 @@ export function createApp({ readers, projection, prefs = null, pageRows = PAGE_R
     ...viewUseCases(ctx),
     ...itemUseCases(ctx),
     ...crsUseCases(ctx),
+    ...burnUseCases(ctx),
   }
 }

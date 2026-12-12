@@ -1,0 +1,19 @@
+{
+  "names": ["Altura (m)", "ŽEMĖ", "Łąka", "Straße", "camelCaseName", "2020 total", "Saint-Étienne ", "Ærø",
+            "", "  ", "İstanbul", "Kraków", "Łódź", "þorn", "ﬁle", "AUKSTIS", "Código Árbol", "a--b__c"],
+  "columns": {
+    "Código Árbol": ["001", "002", "003", "004", "005", "006", "007", "008"],
+    "Especie": ["Quercus ilex", "Pinus pinea", "Vacío", "Olmo", "n/a", "Quercus ilex", "dead", "Pino"],
+    "Altura (m)": ["12,5", "0", "8", "7.5", "-", "11", "0", "9"],
+    "Ciudad": ["München", "Klaipėda", "Madrid", "Wilno", "Kraków", "Madrid", null, "Den Haag"],
+    "Notas": [null, "", " ", "NA", null, "sin dato", "", null],
+    "DBH": [10, 0, 25, 30, 0, 12, 14, 0],
+    "Población": [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000],
+    "Cantidad Total": ["5", "6", "x", "7", "8", "9", "10", "11"],
+    "Estado": ["Bueno", " Malo ", "bueno", "Regular", "Bueno", "Malo", "Bueno", "Regular"],
+    "Nombre": ["Ana", "Luis", "Eva", "Ana", "Pía", "Luis", "Eva", "Ana"],
+    "nombre ": ["x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8"],
+    "Comentario largo": ["Un árbol con una copa muy amplia que ocupa casi toda la acera y requiere poda", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+    "Fid": [1, 2, 3, 4, 5, 6, 7, 8]
+  }
+}

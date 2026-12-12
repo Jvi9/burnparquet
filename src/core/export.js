@@ -40,9 +40,18 @@ export function exportTable(state) {
  * @returns {ExportKind}
  */
 export function kindOf(rows, name) {
+  return kindOfValues(rows, r => r[name])
+}
+
+/**
+ * The same, over any list: kindOfValues(values) or kindOfValues(rows, r => r.x).
+ * @param {any[]} list  @param {(x: any) => any} [get]
+ * @returns {ExportKind}
+ */
+export function kindOfValues(list, get = x => x) {
   let kind = null
-  for (const r of rows) {
-    const v = r[name]
+  for (const item of list) {
+    const v = get(item)
     if (v === null || v === undefined) continue
     let k
     if (typeof v === 'number') k = Number.isSafeInteger(v) ? 'integer' : 'number'

@@ -167,3 +167,16 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #sidebar { width: 220px; }
   #recordPanel { position: absolute; right: 0; top: 0; bottom: 0; width: min(380px, 90vw); z-index: 20; }
 }
+
+/* Burn parquet: a card under its button, like the export menu */
+.burn-card { width: 380px; padding: 12px 14px; display: block; font-size: 12.5px; }
+.burn-card h4 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.burn-card p { margin: 0 0 8px; }
+.burn-card ul { margin: 0 0 8px; padding-left: 18px; }
+.burn-card li { margin: 2px 0; }
+.burn-card code { font-size: 11.5px; overflow-wrap: anywhere; }
+.export-list.burn-card button.primary {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px;
+  background: var(--primary); color: #fff; border: 1px solid var(--primary); border-radius: 6px; font-weight: 600;
+}
+.export-list.burn-card button.primary:hover { background: var(--primary-hover); }

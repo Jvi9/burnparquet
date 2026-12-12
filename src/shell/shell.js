@@ -3,6 +3,8 @@
 import './shell.css'
 import { escapeHtml, formatBytes, formatCount } from '../core/format.js'
 import { exportTable } from '../core/export.js'
+import { burnedName, BURN_RULES } from '../core/burn.js'
+import { geoParquetCrs } from '../core/projjson.js'
 import { debounce } from '../ui/el.js'
 import { toast } from '../ui/toast.js'
 import { icon } from '../ui/icons.js'
@@ -20,8 +22,9 @@ import { setupPwa } from './pwa.js'
  * @param {import('../ports/index.js').Prefs} deps.prefs
  * @param {import('../ports/index.js').Clipboard} deps.clipboard
  * @param {import('../ports/index.js').Exporter[]} [deps.exporters]
+ * @param {import('../ports/index.js').BurnWriter} [deps.burner]  writes <stem>_burned.parquet
  */
-export function createShell({ app, panels, sources, listSamples, isSupported, prefs, clipboard, exporters = [] }) {
+export function createShell({ app, panels, sources, listSamples, isSupported, prefs, clipboard, exporters = [], burner = null }) {
   const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id))
   const store = app.store
   const ctx = {
@@ -32,6 +35,8 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
   const drawers = panels.filter(p => p.slot === 'drawer')
   const pending = new Map(panels.map(p => [p.id, new Set()]))
   let activeTab = null
+  let burning = false // a burn is running (core/usecases/burn.js)
+  let burnResult = null // { path, name, rows, steps } of the last burn
 
   // ---- mount panels -------------------------------------------------------------
   const nav = $('tabs')
@@ -130,6 +135,8 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
     }
     $('filterForm').hidden = state.status !== 'ready'
     $('exportMenu').hidden = state.status !== 'ready' || !exporters.length
+    $('burnMenu').hidden = state.status !== 'ready' || !burner
+    if (state.status === 'ready' && !burning) $('burnMenu').querySelector('summary').innerHTML = `${icon('flame', 13)} Burn parquet`
     if (state.status === 'ready') $('exportMenu').querySelector('summary').innerHTML = `${icon('download', 13)} Export ${chips.length ? `${formatCount(state.view.length)} rows` : 'rows'}`
     const count = chips.length ? `<span class="badge">${formatCount(state.view.length)} of ${formatCount(state.rows.length)} rows</span>` : ''
     $('filterChips').innerHTML = count + chips.map(([kind, text]) => `<span class="chip-filter"><span>${escapeHtml(text)}</span><button data-clear="${kind}" title="Remove this filter">${icon('close', 11)}</button></span>`).join('')
@@ -214,7 +221,78 @@ export function createShell({ app, panels, sources, listSamples, isSupported, pr
       toast(`Could not export: ${err.message}`)
     }
   }
-  document.addEventListener('click', e => { if (!$('exportMenu').contains(e.target)) $('exportMenu').open = false })
+  // composedPath is fixed when the click starts: a handler that re-renders a menu (Burn's progress)
+  // removes the clicked button from it before this listener runs.
+  document.addEventListener('click', e => {
+    const path = e.composedPath()
+    if (!path.includes($('exportMenu'))) $('exportMenu').open = false
+    if (!path.includes($('burnMenu'))) $('burnMenu').open = false
+  })
+
+  // Burn: the whole file normalised with GeoStriker's rules (core/burn.js) -> <stem>_burned.parquet.
+  function burnIntro(state) {
+    const name = `${burnedName(state.entry?.path ?? state.file?.name)}.parquet`
+    let crs = ''
+    if (state.geo) {
+      const how = geoParquetCrs(state.geo.local ? null : state.geo.crs)
+      crs = how.mode === 'lonlat' ? `Geometry reprojected to lon/lat (BurnParquet cannot write ${state.geo.crs.label}).`
+        : how.crs === null ? 'Geometry kept as delivered, CRS unknown (crs: null).'
+        : `Geometry kept as delivered in ${state.geo.crs.label}.`
+    }
+    return `<h4>Burn parquet</h4>
+      <p>Normalises <b>all ${formatCount(state.source.numRows)} rows</b> of the file (filters ignored) with your GeoStriker ${escapeHtml(BURN_RULES.geostriker_version)} rules and saves <code>${escapeHtml(name)}</code>:</p>
+      <ul>
+        <li>column names in ASCII snake_case, originals kept in the metadata</li>
+        <li>blanks (n/a, -, sin dato…) and zero-as-missing (height, dbh…) become null; numbers stored as text become numbers</li>
+        <li>rows that say nothing is here (Vacío, dead…) are kept and flagged <code>feature_absent</code></li>
+        <li><code>_key</code> columns for matching names (with your aliases); columns empty everywhere are dropped</li>
+      </ul>
+      ${crs ? `<p class="muted">${escapeHtml(crs)} Geometry is not repaired: /geostriker:strike does that.</p>` : ''}
+      <button id="burnGo" class="primary">${icon('flame', 13)} Burn</button>`
+  }
+  function burnDone(r) {
+    return `<h4>${icon('flame', 13)} Burned</h4><p>Saved <code>${escapeHtml(r.name)}.parquet</code> (${formatCount(r.rows)} rows).</p>
+      <ul>${r.steps.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>`
+  }
+  $('burnMenu').ontoggle = () => {
+    if (!$('burnMenu').open || burning) return
+    const state = store.get()
+    $('burnCard').innerHTML = burnResult?.path === state.entry?.path ? burnDone(burnResult) + burnIntro(state).replace(/<h4>.*?<\/h4>/, '') : burnIntro(state)
+  }
+  $('burnCard').onclick = async e => {
+    if (!e.target.closest('#burnGo') || burning || !burner) return
+    burning = true
+    const summary = $('burnMenu').querySelector('summary')
+    const card = $('burnCard')
+    try {
+      const burned = await app.burnFile({
+        onProgress: (done, total) => {
+          const text = `Reading ${formatCount(done)} of ${formatCount(total)} rows…`
+          summary.innerHTML = `${icon('flame', 13)} ${escapeHtml(text)}`
+          card.innerHTML = `<h4>Burning</h4><p>${escapeHtml(text)}</p>`
+        },
+      })
+      summary.innerHTML = `${icon('flame', 13)} Writing…`
+      const blob = await burner.write(burned)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `${burned.name}.parquet`
+      card.append(a) // inside the menu, so its click does not close the card that shows the result
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+      burnResult = { path: store.get().entry?.path, name: burned.name, rows: burned.numRows, steps: burned.meta.steps }
+      card.innerHTML = burnDone(burnResult)
+      toast(`Burned ${formatCount(burned.numRows)} rows into ${burned.name}.parquet`)
+    } catch (err) {
+      console.error(err)
+      card.innerHTML = `<h4>Could not burn</h4><p>${escapeHtml(err.message ?? String(err))}</p>`
+      toast(`Could not burn: ${err.message}`)
+    } finally {
+      burning = false
+      summary.innerHTML = `${icon('flame', 13)} Burn parquet`
+    }
+  }
   $('filterInput').oninput = () => { $('filterInput').classList.remove('bad'); $('filterError').hidden = true }
   window.addEventListener('resize', debounce(() => {
     const p = tabs.find(t => t.id === activeTab)
