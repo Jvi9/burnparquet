@@ -4,6 +4,6 @@
   "description": "Browser checks only: installed on demand by `npm run e2e`, so a normal install stays light.",
   "type": "module",
   "dependencies": {
-    "playwright": "1.65.2"
+    "playwright": "1.66.1"
   }
 }
